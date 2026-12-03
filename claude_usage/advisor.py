@@ -1,0 +1,182 @@
+"""Per-chat context advice: how big is each chat, is its cache warm, what to do next.
+
+Cache warmth is inferred from the logs. Measured on this account, Claude Code's
+cache stays warm for an hour after each message (every message restarts the
+clock) and is cold after that. The rules below are rules of thumb, not
+Anthropic guidance.
+"""
+
+from dataclasses import dataclass
+
+from . import fmt, pricing
+
+OK, WATCH, ACT = 0, 1, 2
+RECENT = 6 * 3600       # chats idle longer than this are shown, but not nagged about
+MIN_COLD_COST = 0.75    # a cold cache is only worth a warning above this cost
+
+
+@dataclass
+class Advice:
+    session: str
+    title: str
+    project: str
+    model: str
+    last_ts: float
+    context: int
+    window: int
+    idle: float
+    ttl: int
+    cache_left: float
+    warm_cost: float
+    cold_cost: float
+    growth: float | None
+    last_reset: float | None
+    kind: str             # ok, large, cap, cold, expiring, idle
+    level: int
+    headline: str
+    detail: str
+    command: str
+    cost_in_window: float = 0.0
+    window_share: float | None = None
+    ratio5: float | None = None       # 5-hour percentage points per dollar, learned from readings
+    ratio_week: float | None = None
+
+    def points5(self, dollars):
+        return None if self.ratio5 is None else dollars * self.ratio5
+
+    def pointsweek(self, dollars):
+        return None if self.ratio_week is None else dollars * self.ratio_week
+
+
+def cache_ttl(items, default):
+    """1 hour or 5 minutes, judged from which cache tier recent writes used."""
+    recent = items[-30:]
+    hour = sum(r.write_1h for r in recent)
+    short = sum(r.write_5m for r in recent)
+    if hour + short < 2000:
+        return default
+    return 3600 if hour >= short else 300
+
+
+def last_reset(items):
+    found = None
+    for before, after in zip(items, items[1:]):
+        if before.context > 100_000 and after.context < before.context * 0.5:
+            found = after.ts
+    return found
+
+
+def growth(items):
+    """Average tokens added per message over the last few messages, if no reset in them."""
+    tail = items[-8:]
+    if len(tail) < 3 or any(b.context < a.context * 0.7 for a, b in zip(tail, tail[1:])):
+        return None
+    return max(0.0, (tail[-1].context - tail[0].context) / (len(tail) - 1))
+
+
+def costs(item, ttl):
+    (price_in, _, price_read), _ = pricing.rates(item.model, item.context)
+    speed = pricing.FAST_MULTIPLIER if item.fast else 1
+    warm = item.context * price_read / 1e6 * speed
+    cold = item.context * price_in * (2 if ttl >= 3600 else 1.25) / 1e6 * speed
+    return warm, cold
+
+
+def points_text(points):
+    return "under 0.1%" if points < 0.05 else f"{points:.1f}%" if points < 10 else f"{points:.0f}%"
+
+
+def judge(a, cap, watch):
+    """Fill in kind, level, headline, detail and command."""
+    size = fmt.count(a.context)
+    left = fmt.duration(a.cache_left) if a.cache_left > 0 else ""
+    warn_at = min(600, a.ttl * 0.2)
+
+    def price(dollars):
+        points = a.points5(dollars)
+        return f"${dollars:.2f}" + ("" if points is None else f" (about {points_text(points)} of your 5-hour limit)")
+
+    fresh, cold = price(a.warm_cost), price(a.cold_cost)
+    if a.idle > RECENT:
+        a.kind, a.level = "idle", OK
+        a.headline = f"Idle for {fmt.duration(a.idle)}"
+        a.detail = (f"The cache is cold, so resuming this chat re-reads {size} at about {cold}. "
+                    "Starting fresh costs nothing.") if a.cold_cost >= MIN_COLD_COST else \
+            "Small chat, cheap to resume."
+        a.command = ""
+    elif a.context >= cap:
+        a.kind, a.level = "cap", ACT
+        a.headline = f"Large: {size} of context"
+        a.detail = (f"Every message re-reads all of it (about {fresh} each while the cache is warm). "
+                    "Same task: /compact now, and say what to keep. "
+                    "New task: /clear, or start a new chat.")
+        a.command = "/compact or /clear"
+    elif a.cache_left <= 0 and a.cold_cost >= MIN_COLD_COST:
+        a.kind, a.level = "cold", ACT
+        a.headline = "Cache is cold"
+        a.detail = (f"Your next message re-reads {size} at full price: about {cold} instead of {fresh}. "
+                    "Next task unrelated: /clear (free). Same task: just continue "
+                    "(that message re-warms it), or /compact first to shrink it.")
+        a.command = "/clear or continue"
+    elif 0 < a.cache_left < warn_at and a.cold_cost >= MIN_COLD_COST:
+        a.kind, a.level = "expiring", WATCH
+        a.headline = f"Cache ends in {left}"
+        a.detail = (f"Any message keeps it warm. If you're stepping away or switching topics, "
+                    f"/clear or /compact now while it's cheap; coming back cold would cost about {cold}.")
+        a.command = "/compact or /clear"
+    elif a.context >= watch:
+        a.kind, a.level = "large", WATCH
+        a.headline = f"Getting large: {size}"
+        eta = ""
+        if a.growth and a.growth > 2000 and a.context < cap:
+            eta = f" At +{fmt.count(a.growth)} per message, about {int((cap - a.context) / a.growth)} more reach {fmt.count(cap)}."
+        a.detail = (f"About {fresh} per message while warm.{eta} At the next stopping point: "
+                    "/compact to keep going on the same task, /clear if you're switching.")
+        a.command = "/compact at a stopping point"
+    else:
+        a.kind, a.level = "ok", OK
+        a.headline = "Healthy"
+        a.detail = f"Small and warm: keep going. About {fresh} per message."
+        a.command = ""
+    return a
+
+
+def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=None, ratio_week=None):
+    """Advice for each chat active in the last day, most recent first. `records` is time-sorted."""
+    by = {}
+    for record in reversed(records):
+        if record.ts < now - max_age:
+            break
+        if not record.subagent:
+            by.setdefault(record.session, []).append(record)
+    window_total = sum(r.cost for r in records if window_start and r.ts >= window_start)
+    result = []
+    for session, reverse in by.items():
+        items = reverse[::-1]
+        latest = items[-1]
+        ttl = cache_ttl(items, cfg["cache_ttl_seconds"])
+        idle = max(0.0, now - latest.ts)
+        warm, cold = costs(latest, ttl)
+        advice = Advice(
+            session=session, title=titles.get(session) or session[:8], project=latest.project,
+            model=latest.model, last_ts=latest.ts, context=latest.context,
+            window=pricing.context_window(latest.model), idle=idle, ttl=ttl,
+            cache_left=ttl - idle, warm_cost=warm, cold_cost=cold, growth=growth(items),
+            last_reset=last_reset(items), kind="", level=OK, headline="", detail="", command="",
+            ratio5=ratio5, ratio_week=ratio_week)
+        if window_start:
+            advice.cost_in_window = sum(r.cost for r in items if r.ts >= window_start)
+            if window_total > 0:
+                advice.window_share = advice.cost_in_window / window_total
+        result.append(judge(advice, cfg["compact_at"], cfg["watch_at"]))
+    return sorted(result, key=lambda a: a.last_ts, reverse=True)
+
+
+def summary(advice):
+    """One short line for the tray tooltip, about the most recent chat."""
+    if not advice or advice[0].idle > RECENT:
+        return ""
+    a = advice[0]
+    cache = f"cache {fmt.duration(a.cache_left)}" if a.cache_left > 0 else "cache cold"
+    flag = {"cap": " COMPACT", "cold": " (cold)", "expiring": " (ending)", "large": " (big)"}.get(a.kind, "")
+    return f"Chat {fmt.count(a.context)} · {cache}{flag}"
