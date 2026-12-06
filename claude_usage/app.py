@@ -9,7 +9,7 @@ import tkinter as tk
 import winreg
 from pathlib import Path
 
-from . import advisor, config, fmt, icons, tray
+from . import advisor, config, fmt, icons, mirror, tray
 from .dashboard import Dashboard
 from .engine import Engine
 
@@ -125,6 +125,7 @@ class App:
         self.root.withdraw()
         self.tray = tray.Tray([WEEK, FIVE], lambda: self.events.put("toggle"), self.menu)
         self.engine = Engine(self.cfg, self.publish)
+        self.mirror = mirror.Mirror(self.cfg, self.engine)
         scale = self.root.winfo_fpixels("1i") / 96
         self.dashboard = Dashboard(self.root, self.engine, scale)
         self.drawn = {}
@@ -141,6 +142,7 @@ class App:
                 image = icons.render(value, filled, gauge.estimated, state.stale, size)
                 self.drawn[icon_id] = (key, icons.png(image))
             self.tray.update(icon_id, self.drawn[icon_id][1], tip)
+        self.mirror.offer(state)
         if self.cfg["alerts"] and not state.stale:
             for gauge in (state.five, state.week):
                 message = self.alerts.check(gauge)

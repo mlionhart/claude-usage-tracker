@@ -316,3 +316,22 @@ class UiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MirrorTests(unittest.TestCase):
+    def test_snapshot_has_expected_parts_and_no_credentials(self):
+        from claude_usage import config, engine, mirror
+        state = engine.State()
+        state.five.pct, state.five.resets_at, state.five.length = 42.4, time.time() + 3600, 18000
+        data = mirror.snapshot(state, [], {}, config.DEFAULTS)
+        self.assertEqual(data["five"]["pct"], 42.4)
+        self.assertIsNone(data["week"])
+        self.assertEqual(data["chats"], [])
+        self.assertIn("rows", data["review"])
+        self.assertNotIn("token", json.dumps(data).lower())
+
+    def test_off_without_secret(self):
+        from claude_usage import engine, mirror
+        m = mirror.Mirror({"mirror_url": "http://x", "mirror_secret": ""})
+        self.assertFalse(m.enabled)
+        m.offer(engine.State())   # must do nothing, not raise

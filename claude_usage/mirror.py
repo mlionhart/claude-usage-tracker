@@ -1,0 +1,162 @@
+"""Optional: push a snapshot of the dashboard to your own server so a phone page can show it.
+
+Off unless `mirror_url` and `mirror_secret` are set in config.json. The snapshot holds
+percentages, reset times, chat advice and the Review summary. It never holds your Claude login
+or any message text.
+"""
+
+import json
+import logging
+import threading
+import time
+import urllib.request
+
+from . import advisor, fmt, metrics, review
+
+INTERVAL = 30       # seconds between pushes; also keeps the page's "updated" time honest
+TIMEOUT = 8
+MAX_CHATS = 60
+CHAT_RANGE = 7 * 86400
+REVIEW_EVENTS = 10
+KINDS = {"cold": "COLD CACHE", "miss": "CACHE MISS", "big": "TOO LARGE"}
+
+GUIDE = [
+    ("Keep going", "Same task, context small, cache warm. Nothing to do."),
+    ("/compact", "Same task, but the chat is large. Claude replaces the history with a summary, so you "
+                 "continue with a small context. Details can be lost, so add instructions such as "
+                 "/compact keep the decisions and the list of files. It reads the whole chat once, "
+                 "which is cheap while the cache is warm."),
+    ("/clear", "Wipes the context but stays in the same session. Free. Use when the next job does not "
+               "need the earlier conversation. CLAUDE.md and your settings still load."),
+    ("New chat", "Also starts with empty context, so for cost it is the same as /clear."),
+    ("Cache", "While the cache is warm, each message costs a fraction of full price. It stays warm for "
+              "about an hour after your last message and goes cold after that."),
+]
+
+
+def _gauge(g, now):
+    if g.pct is None:
+        return None
+    pace, elapsed = metrics.window_pace(g, now)
+    return {"label": g.label, "pct": round(g.pct, 1), "official": g.official, "estimated": bool(g.estimated),
+            "resets_at": g.resets_at, "reset_text": fmt.reset(g, now),
+            "elapsed": None if elapsed is None else round(elapsed, 3), "pace": pace}
+
+
+def _outlook(g, rate, now):
+    if g.pct is None:
+        return ""
+    at_reset, full_at = metrics.projection(g, rate, now)
+    if g.pct >= 100:
+        return "Limit reached"
+    if full_at:
+        return f"Burning {rate:.1f}%/h: 100% around {fmt.clock(full_at)}, before reset"
+    if at_reset is not None:
+        return f"Burning {rate:.1f}%/h: about {at_reset:.0f}% at reset"
+    return "Not enough data for a projection yet"
+
+
+def _chat(a, now):
+    return {
+        "title": a.title, "project": a.project, "model": a.model.replace("claude-", ""),
+        "context": a.context, "window": a.window, "idle": int(a.idle), "ttl": a.ttl,
+        "cache_left": int(a.cache_left), "warm": round(a.warm_cost, 3), "cold": round(a.cold_cost, 3),
+        "warm5": _points(a.points5(a.warm_cost)), "cold5": _points(a.points5(a.cold_cost)),
+        "warmw": _points(a.pointsweek(a.warm_cost)), "coldw": _points(a.pointsweek(a.cold_cost)),
+        "level": a.level, "kind": a.kind, "headline": a.headline, "detail": a.detail, "command": a.command,
+        "share": None if a.window_share is None or not a.cost_in_window else round(a.window_share, 3),
+        "compacted_ago": None if not a.last_reset else int(now - a.last_reset),
+        "recent": a.idle <= advisor.RECENT, "last_ts": a.last_ts,
+    }
+
+
+def _points(value):
+    return None if value is None else advisor.points_text(value)
+
+
+def snapshot(state, records, titles, cfg, now=None):
+    now = now or time.time()
+    records = list(records)
+    window = state.five.resets_at - state.five.length if state.five.resets_at else None
+    ratio5, ratio_week = state.five.ratio, state.week.ratio
+    tokens_minute, dollars_hour = metrics.burn(records, 30, now)
+    five, week = _gauge(state.five, now), _gauge(state.week, now)
+    if five:
+        rate = state.five.ratio * dollars_hour if state.five.ratio is not None else five["pace"]
+        five["outlook"] = _outlook(state.five, rate, now)
+    if week:
+        week["outlook"] = _outlook(state.week, week["pace"], now)
+
+    start = window if window else now - 5 * 3600
+    block = metrics.totals([r for r in records if r.ts >= start])
+    reading = state.reading
+    extra = {"scoped": [{"label": l.label, "pct": round(l.pct, 1)} for l in reading.scoped] if reading else [],
+             "breakdown": [{"name": str(n), "pct": round(s, 1)} for n, s in reading.breakdown] if reading else [],
+             "credits": reading.credits if reading else ""}
+    block_stats = [
+        ["API-equivalent cost", fmt.money(block["cost"])],
+        ["Burn rate (30 min)", f"{fmt.count(tokens_minute)} tok/min · {fmt.money(dollars_hour)}/h"],
+        ["Requests / sessions", f"{block['requests']} / {block['sessions']}"],
+        ["Cache hit rate", f"{block['cache_hit']:.1%}"],
+        ["Saved by caching", fmt.money(block["savings"])],
+    ]
+
+    advice = advisor.assess(records, titles, now, cfg, window, max_age=CHAT_RANGE,
+                            ratio5=ratio5, ratio_week=ratio_week)
+    data = review.analyze(records, titles, now, cfg, CHAT_RANGE)
+    share = data.extra / data.total_cost if data.total_cost else 0
+    events = [{
+        "label": KINDS[e.kind], "kind": e.kind, "headline": e.headline, "extra": round(e.extra, 2),
+        "points": None if ratio5 is None else advisor.points_text(e.extra * ratio5),
+        "meta": f"{fmt.clock(e.ts)} · {e.title[:50]} · {e.project} · {e.model.replace('claude-', '')} · "
+                f"{fmt.count(e.context)}",
+        "tip": e.tip} for e in data.events[:REVIEW_EVENTS]]
+    return {
+        "five": five, "week": week, "stale": bool(state.stale), "error": state.error or "",
+        "extra": extra, "window_stats": block_stats,
+        "chats": [_chat(a, now) for a in advice[:MAX_CHATS]],
+        "watch_at": cfg["watch_at"], "compact_at": cfg["compact_at"],
+        "review": {"total": fmt.money(data.total_cost), "extra": fmt.money(data.extra), "share": round(share, 3),
+                   "rows": [["Cold-cache resumes", f"{data.cold_count} · {fmt.money(data.cold_extra)}"],
+                            ["Unexpected cache misses", f"{data.miss_count} · {fmt.money(data.miss_extra)}"],
+                            [f"Messages above {fmt.count(cfg['compact_at'])}",
+                             f"{data.big_messages} · about {fmt.money(data.big_extra)} of re-reading"],
+                            ["Served from a warm cache",
+                             "no data" if data.warm_share is None else f"{data.warm_share:.0%} of {data.messages}"]],
+                   "events": events},
+        "guide": GUIDE,
+    }
+
+
+class Mirror:
+    def __init__(self, cfg, engine=None):
+        self.cfg = cfg
+        self.engine = engine
+        self.url = str(cfg.get("mirror_url") or "").rstrip("/")
+        self.secret = str(cfg.get("mirror_secret") or "")
+        self.enabled = bool(self.url and self.secret)
+        self.last_sent = 0.0
+        self.busy = threading.Lock()
+
+    def offer(self, state, now=None):
+        """Called on every engine update. Builds and sends in the background, at most every INTERVAL."""
+        if not self.enabled or self.engine is None:
+            return
+        now = now or time.time()
+        if now - self.last_sent < INTERVAL or not self.busy.acquire(blocking=False):
+            return
+        self.last_sent = now
+        threading.Thread(target=self._send, args=(state,), daemon=True).start()
+
+    def _send(self, state):
+        try:
+            body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg))
+            request = urllib.request.Request(
+                self.url + "/push", data=body.encode(), method="POST",
+                headers={"Content-Type": "application/json", "X-Push-Secret": self.secret})
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
+                reply.read()
+        except Exception as error:      # the server or tailnet being down must never bother the tray app
+            logging.warning("mirror push failed: %s", type(error).__name__)
+        finally:
+            self.busy.release()

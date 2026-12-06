@@ -92,6 +92,13 @@ setting; you can add `poll_active_seconds`, `poll_idle_seconds`, `alert_threshol
 
 To remove it: turn off **Start with Windows**, Quit, then delete this folder and that one.
 
+## Phone view (optional, off by default)
+
+Set `mirror_url` and `mirror_secret` in `config.json` and the app POSTs a small JSON snapshot
+(both percentages, reset times, chat advice; never your login) to `<mirror_url>/push` about once
+a minute, with the secret in an `X-Push-Secret` header. You supply the receiver, for example a tiny
+page on your own server behind a login. Failures are logged and ignored.
+
 ## Tests
 
 ```
