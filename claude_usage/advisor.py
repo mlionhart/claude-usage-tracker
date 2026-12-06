@@ -92,21 +92,26 @@ COMPACT_TO = 20_000     # assumed size of a chat after /compact (the summary)
 
 def money(a, dollars):
     points = a.points5(dollars)
-    return f"${dollars:.2f}" + ("" if points is None else f" ({points_text(points)})")
+    return f"${dollars:.2f}" if points is None else f"{points_text(points)} (${dollars:.2f})"
 
 
 def options(a):
-    """(action, text) pairs comparing the choices for the next message. Estimates from assumed sizes."""
-    if a.context < COMPACT_TO * 2:
-        return []
+    """Choices for this chat as dicts: name, cost and saving (dollars and text), best. Estimates."""
     now = a.warm_cost if a.cache_left > 0 else a.cold_cost
+    if a.context < COMPACT_TO * 2:
+        return [{"name": "Continue", "cost": money(a, now), "save": "", "note": "", "best": True}]
     later = a.warm_cost * COMPACT_TO / a.context
     fresh = a.cold_cost * CLEAR_TO / a.context
-    return [
-        ("Continue", f"{money(a, now)} next message, about {money(a, a.warm_cost)} each after"),
-        ("/compact", f"{money(a, now)} now, then about {money(a, later)} each: saves {money(a, a.warm_cost - later)} per message"),
-        ("/clear or new chat", f"about {money(a, fresh)} next message: saves {money(a, now - fresh)}, but loses the context"),
+    rows = [
+        ("Continue", now, 0.0, f"Each message after costs about {money(a, a.warm_cost)}."),
+        ("/compact", now, a.warm_cost - later,
+         f"Costs the same as a message now, then about {money(a, later)} each. Saving is per message after."),
+        ("/clear", fresh, now - fresh, "Starts empty, so the context is lost. Saving is on the next message."),
     ]
+    top = max(rows, key=lambda r: r[2])
+    best = top[0] if top[2] >= 0.10 else "Continue"
+    return [{"name": n, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n == best}
+            for n, c, v, note in rows]
 
 
 def judge(a, cap, watch):

@@ -520,9 +520,14 @@ class Dashboard:
         if a.command:
             self._text(c, left, y, "→ " + a.command, BLUE, 9, True)
             y += s(22)
-        for name, text in advisor.options(a):
-            self._text(c, left, y, f"{name}: {text}", MUTED, 8)
-            y += s(18)
+        for o in advisor.options(a):
+            text = f"{o['name']}: {o['cost']}" + (f" · saves {o['save']}" if o["save"] else "")
+            if o["best"]:
+                self._text(c, left, y, "★ " + text, tone, 10, True)
+                y += s(22)
+            else:
+                self._text(c, left, y, text, MUTED, 8)
+                y += s(18)
         extras = []
         if a.window_share is not None and a.cost_in_window:
             extras.append(f"{a.window_share:.0%} of this 5-hour window's usage on this PC")
@@ -551,9 +556,10 @@ class Dashboard:
             y += s(18)
             self._text(c, left + s(164), y, "→ " + a.command, BLUE, 8, True)
             y += s(6)
-        for name, text in advisor.options(a)[1:]:
-            y += s(16)
-            self._text(c, left + s(164), y, f"{name}: {text}", MUTED, 8)
+        for o in advisor.options(a):
+            if o["best"] and o["save"]:
+                y += s(16)
+                self._text(c, left + s(164), y, f"★ {o['name']}: saves {o['save']}", tones[advisor.OK], 9, True)
         return y + s(26)
 
     def _draw_chats(self, state, now):
