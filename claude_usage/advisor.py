@@ -86,6 +86,29 @@ def points_text(points):
     return "under 0.1%" if points < 0.05 else f"{points:.1f}%" if points < 10 else f"{points:.0f}%"
 
 
+CLEAR_TO = 10_000       # assumed size of a fresh chat (system prompt and tools)
+COMPACT_TO = 20_000     # assumed size of a chat after /compact (the summary)
+
+
+def money(a, dollars):
+    points = a.points5(dollars)
+    return f"${dollars:.2f}" + ("" if points is None else f" ({points_text(points)})")
+
+
+def options(a):
+    """(action, text) pairs comparing the choices for the next message. Estimates from assumed sizes."""
+    if a.context < COMPACT_TO * 2:
+        return []
+    now = a.warm_cost if a.cache_left > 0 else a.cold_cost
+    later = a.warm_cost * COMPACT_TO / a.context
+    fresh = a.cold_cost * CLEAR_TO / a.context
+    return [
+        ("Continue", f"{money(a, now)} next message, about {money(a, a.warm_cost)} each after"),
+        ("/compact", f"{money(a, now)} now, then about {money(a, later)} each: saves {money(a, a.warm_cost - later)} per message"),
+        ("/clear or new chat", f"about {money(a, fresh)} next message: saves {money(a, now - fresh)}, but loses the context"),
+    ]
+
+
 def judge(a, cap, watch):
     """Fill in kind, level, headline, detail and command."""
     size = fmt.count(a.context)
@@ -103,7 +126,8 @@ def judge(a, cap, watch):
         a.detail = (f"The cache is cold, so resuming this chat re-reads {size} at about {cold}. "
                     "Starting fresh costs nothing.") if a.cold_cost >= MIN_COLD_COST else \
             "Small chat, cheap to resume."
-        a.command = ""
+        a.command = "Finished? New chat or /clear. Need it? Resume" if a.cold_cost >= MIN_COLD_COST \
+            else "Fine to resume"
     elif a.context >= cap:
         a.kind, a.level = "cap", ACT
         a.headline = f"Large: {size} of context"
@@ -137,7 +161,7 @@ def judge(a, cap, watch):
         a.kind, a.level = "ok", OK
         a.headline = "Healthy"
         a.detail = f"Small and warm: keep going. About {fresh} per message."
-        a.command = ""
+        a.command = "Keep going"
     return a
 
 

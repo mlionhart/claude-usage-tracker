@@ -517,6 +517,12 @@ class Dashboard:
         y += s(22)
         item = c.create_text(left, y, text=a.detail, fill=FG, font=self.font(9), anchor="nw", width=width)
         y = c.bbox(item)[3] + s(6)
+        if a.command:
+            self._text(c, left, y, "→ " + a.command, BLUE, 9, True)
+            y += s(22)
+        for name, text in advisor.options(a):
+            self._text(c, left, y, f"{name}: {text}", MUTED, 8)
+            y += s(18)
         extras = []
         if a.window_share is not None and a.cost_in_window:
             extras.append(f"{a.window_share:.0%} of this 5-hour window's usage on this PC")
@@ -541,6 +547,13 @@ class Dashboard:
         if a.last_reset:
             text += f" · compacted {fmt.duration(a.idle + (a.last_ts - a.last_reset))} ago"
         self._text(c, left + s(164), y, text, MUTED, 8)
+        if a.command:
+            y += s(18)
+            self._text(c, left + s(164), y, "→ " + a.command, BLUE, 8, True)
+            y += s(6)
+        for name, text in advisor.options(a)[1:]:
+            y += s(16)
+            self._text(c, left + s(164), y, f"{name}: {text}", MUTED, 8)
         return y + s(26)
 
     def _draw_chats(self, state, now):

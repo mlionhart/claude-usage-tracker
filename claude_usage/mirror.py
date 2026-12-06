@@ -64,6 +64,7 @@ def _chat(a, now):
         "warm5": _points(a.points5(a.warm_cost)), "cold5": _points(a.points5(a.cold_cost)),
         "warmw": _points(a.pointsweek(a.warm_cost)), "coldw": _points(a.pointsweek(a.cold_cost)),
         "level": a.level, "kind": a.kind, "headline": a.headline, "detail": a.detail, "command": a.command,
+        "options": advisor.options(a),
         "share": None if a.window_share is None or not a.cost_in_window else round(a.window_share, 3),
         "compacted_ago": None if not a.last_reset else int(now - a.last_reset),
         "recent": a.idle <= advisor.RECENT, "last_ts": a.last_ts,
