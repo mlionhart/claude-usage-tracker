@@ -56,6 +56,15 @@ def _outlook(g, rate, now):
     return "Not enough data for a projection yet"
 
 
+def _steady(a):
+    return a.prompt_cost if a.prompt_cost is not None else a.warm_cost
+
+
+def _pts(a, dollars):
+    points = a.points5(dollars)
+    return None if points is None else round(points, 2)
+
+
 def _chat(a, now):
     return {
         "title": a.title, "project": a.project, "model": a.model.replace("claude-", ""),
@@ -65,6 +74,14 @@ def _chat(a, now):
         "warmw": _points(a.pointsweek(a.warm_cost)), "coldw": _points(a.pointsweek(a.cold_cost)),
         "level": a.level, "kind": a.kind, "headline": a.headline, "detail": a.detail, "command": a.command,
         "options": advisor.options(a),
+        "prompt_warm": round(_steady(a), 4), "prompt_cold": round(_steady(a) + a.cold_cost - a.warm_cost, 4),
+        "prompt_warm5": _pts(a, _steady(a)), "prompt_cold5": _pts(a, _steady(a) + a.cold_cost - a.warm_cost),
+        "prompt_heavy": None if a.prompt_heavy is None else round(a.prompt_heavy + a.cold_cost - a.warm_cost, 4),
+        "prompt_heavy_warm": None if a.prompt_heavy is None else round(a.prompt_heavy, 4),
+        "prompt_heavy5": None if a.prompt_heavy is None or a.points5(a.prompt_heavy) is None else advisor.points_text(a.points5(a.prompt_heavy)),
+        "prompt_heavy5_cold": None if a.prompt_heavy is None or a.points5(a.prompt_heavy + a.cold_cost - a.warm_cost) is None else advisor.points_text(a.points5(a.prompt_heavy + a.cold_cost - a.warm_cost)),
+        "prompt_reqs": a.prompt_requests if a.prompt_cost is not None else 0,
+        "win_cost": round(a.cost_in_window, 2), "win_requests": a.requests_in_window,
         "share": None if a.window_share is None or not a.cost_in_window else round(a.window_share, 3),
         "compacted_ago": None if not a.last_reset else int(now - a.last_reset),
         "recent": a.idle <= advisor.RECENT, "last_ts": a.last_ts,
@@ -75,7 +92,7 @@ def _points(value):
     return None if value is None else advisor.points_text(value)
 
 
-def snapshot(state, records, titles, cfg, now=None):
+def snapshot(state, records, titles, cfg, now=None, starts=None):
     now = now or time.time()
     records = list(records)
     window = state.five.resets_at - state.five.length if state.five.resets_at else None
@@ -103,7 +120,7 @@ def snapshot(state, records, titles, cfg, now=None):
     ]
 
     advice = advisor.assess(records, titles, now, cfg, window, max_age=CHAT_RANGE,
-                            ratio5=ratio5, ratio_week=ratio_week)
+                            ratio5=ratio5, ratio_week=ratio_week, starts=starts)
     data = review.analyze(records, titles, now, cfg, CHAT_RANGE)
     share = data.extra / data.total_cost if data.total_cost else 0
     events = [{
@@ -151,7 +168,8 @@ class Mirror:
 
     def _send(self, state):
         try:
-            body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg))
+            body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg,
+                                       starts=self.engine.reader.prompt_starts()))
             request = urllib.request.Request(
                 self.url + "/push", data=body.encode(), method="POST",
                 headers={"Content-Type": "application/json", "X-Push-Secret": self.secret})

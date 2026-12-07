@@ -397,7 +397,8 @@ class Dashboard:
 
         window = state.five.resets_at - state.five.length if state.five.resets_at else None
         recent = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg, window,
-                                max_age=7 * 86400, ratio5=state.five.ratio, ratio_week=state.week.ratio)[:3]
+                                max_age=7 * 86400, ratio5=state.five.ratio, ratio_week=state.week.ratio,
+                                starts=self.engine.reader.prompt_starts())[:3]
         if recent:
             self._text(c, left, y, "Recent chats", bold=True)
             y += s(28)
@@ -475,7 +476,8 @@ class Dashboard:
         window = state.five.resets_at - state.five.length if state.five.resets_at else None
         advice = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg,
                                 window, max_age=RANGES[self.range.get()],
-                                ratio5=state.five.ratio, ratio_week=state.week.ratio)
+                                ratio5=state.five.ratio, ratio_week=state.week.ratio,
+                                starts=self.engine.reader.prompt_starts())
         term = self.search.get().strip().lower()
         if term:
             advice = [a for a in advice if term in a.title.lower() or term in a.project.lower()]
@@ -498,7 +500,7 @@ class Dashboard:
         tones = {advisor.OK: hexcolor(icons.GREEN), advisor.WATCH: hexcolor(icons.AMBER),
                  advisor.ACT: hexcolor(icons.RED)}
         warm = a.cache_left > 0
-        cost = a.warm_cost if warm else a.cold_cost
+        cost = advisor.next_prompt(a)
         tone = tones[advisor.cost_level(a)]
         key = (a.title, a.project, a.model)
         top = y
@@ -513,7 +515,7 @@ class Dashboard:
         self._text(c, left, y, big, tone, 22, True)
         pill = "WARM" if warm else "COLD"
         self._text(c, left + width, y + s(8), pill, FG, 9, True, "ne")
-        sub = (f"${cost:.2f} · " if points is not None else "") + "next message of your 5-hour limit"
+        sub = (f"${cost:.2f} · " if points is not None else "") + (f"per prompt (about {a.prompt_requests} requests) of your 5-hour limit" if a.prompt_cost is not None else "per message of your 5-hour limit")
         self._text(c, left, y + s(40), sub, MUTED, 9)
         y += s(62)
         status = (f"Cache warm · {fmt.duration(a.cache_left)} left" if warm
@@ -549,6 +551,9 @@ class Dashboard:
                                                            f"{advisor.points_text(a.pointsweek(a.cold_cost))}"))
             if a.window_share is not None and a.cost_in_window:
                 pairs.append(("Share of this 5-hour window", f"{a.window_share:.0%}"))
+                pairs.append(("This window: cost / requests", f"${a.cost_in_window:.2f} / {a.requests_in_window}"))
+            if a.prompt_heavy is not None:
+                pairs.append(("Heavy prompt (about 1 in 5)", advisor.money(a, a.prompt_heavy + (0 if warm else a.cold_cost - a.warm_cost))))
             if a.last_reset:
                 pairs.append(("Last compacted or cleared", f"{fmt.duration(now - a.last_reset)} ago"))
             for name, value in pairs:

@@ -313,6 +313,22 @@ class UiTests(unittest.TestCase):
         at_reset, full_at = metrics.projection(gauge, 50, NOW)
         self.assertEqual((at_reset, full_at), (150, NOW + 3600))
 
+
+
+class PromptTests(unittest.TestCase):
+    def test_exact_prompt_boundaries_beat_the_gap_guess(self):
+        from types import SimpleNamespace
+        # Four prompts, each with 3 requests only 10 s apart, and prompts 20 s apart: a gap rule would merge them.
+        items, starts, t = [], [], 1000.0
+        for _ in range(4):
+            starts.append(t)
+            for _ in range(3):
+                t += 10
+                items.append(SimpleNamespace(ts=t, cost=1.0))
+            t += 20
+        cost, requests, heavy = advisor.prompts(items, starts)
+        self.assertEqual((cost, requests), (3.0, 3))
+        self.assertEqual(heavy, 3.0)
 
 if __name__ == "__main__":
     unittest.main()

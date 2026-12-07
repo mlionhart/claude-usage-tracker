@@ -6,6 +6,7 @@ clock) and is cold after that. The rules below are rules of thumb, not
 Anthropic guidance.
 """
 
+import bisect
 from dataclasses import dataclass
 
 from . import fmt, pricing
@@ -37,6 +38,10 @@ class Advice:
     detail: str
     command: str
     cost_in_window: float = 0.0
+    requests_in_window: int = 0
+    prompt_cost: float | None = None   # typical cost of one prompt of yours (all its requests)
+    prompt_requests: int = 1
+    prompt_heavy: float | None = None  # a heavier prompt (about 1 in 5 costs more than this)
     window_share: float | None = None
     ratio5: float | None = None       # 5-hour percentage points per dollar, learned from readings
     ratio_week: float | None = None
@@ -56,6 +61,40 @@ def cache_ttl(items, default):
     if hour + short < 2000:
         return default
     return 3600 if hour >= short else 300
+
+
+PROMPT_GAP = 60         # requests closer together than this (seconds) count as one prompt
+
+
+def prompts(items, starts=None):
+    """(typical cost, typical requests, heavy cost) of one prompt, from this chat's last day. Uses the
+    times you sent prompts when the logs have them; otherwise guesses a prompt as a run of requests
+    with no gap over PROMPT_GAP."""
+    tail = [r for r in items if r.ts >= items[-1].ts - 86400]
+    marks = sorted(t for t in (starts or ()) if t >= tail[0].ts - 600)
+    groups = []
+    if marks:
+        for r in tail:
+            slot = bisect.bisect_right(marks, r.ts)
+            if groups and groups[-1][0] == slot:
+                groups[-1][1].append(r)
+            else:
+                groups.append((slot, [r]))
+        groups = [g for _, g in groups]
+    else:
+        cur = [tail[0]]
+        for before, after in zip(tail, tail[1:]):
+            if after.ts - before.ts > PROMPT_GAP:
+                groups.append(cur)
+                cur = []
+            cur.append(after)
+        groups.append(cur)
+    groups = groups[-12:]
+    if len(groups) < 3:
+        return None, 1, None
+    costs = sorted(sum(r.cost for r in g) for g in groups)
+    sizes = sorted(len(g) for g in groups)
+    return costs[len(costs) // 2], max(1, sizes[len(sizes) // 2]), costs[int(len(costs) * 0.8)]
 
 
 def last_reset(items):
@@ -96,29 +135,45 @@ def money(a, dollars):
 
 
 def options(a):
-    """Choices for this chat as dicts: name, cost and saving (dollars and text), best. Estimates."""
-    now = a.warm_cost if a.cache_left > 0 else a.cold_cost
+    """Choices for this chat as dicts: name, cost and saving (dollars and text), best. Per prompt when
+    known, else per message. Estimates from assumed sizes."""
+    now = next_prompt(a)
     if a.context < COMPACT_TO * 2:
         return [{"name": "Continue", "cost": money(a, now), "save": "", "note": "", "best": True}]
-    later = a.warm_cost * COMPACT_TO / a.context
-    fresh = a.cold_cost * CLEAR_TO / a.context
+    unit = "prompt" if a.prompt_cost is not None else "message"
+    n = a.prompt_requests if a.prompt_cost is not None else 1
+    steady = a.prompt_cost if a.prompt_cost is not None else a.warm_cost
+    other = max(0.0, steady - n * a.warm_cost)             # output and new content, which a smaller chat keeps
+
+    def per(tokens):
+        return other + n * a.warm_cost * tokens / a.context
+
+    later = per(COMPACT_TO)
+    fresh = per(CLEAR_TO) + (a.cold_cost - a.warm_cost) * CLEAR_TO / a.context
     rows = [
-        ("Continue", now, 0.0, f"Each message after costs about {money(a, a.warm_cost)}."),
-        ("/compact", now, a.warm_cost - later,
-         f"Costs the same as a message now, then about {money(a, later)} each. Saving is per message after."),
-        ("/clear", fresh, now - fresh, "Starts empty, so the context is lost. Saving is on the next message."),
+        ("Continue", now, 0.0, f"Each {unit} after costs about {money(a, steady)}."),
+        ("/compact", now, steady - later,
+         f"Costs the same as a {unit} now, then about {money(a, later)} per {unit}. Saving is per {unit} after."),
+        ("/clear", fresh, now - fresh, f"Starts empty, so the context is lost. Saving is on the next {unit}."),
     ]
     # /clear throws the conversation away, so it is only starred for a chat that has gone idle.
     pool = rows if a.idle > RECENT else rows[:2]
     top = max(pool, key=lambda r: r[2])
     best = top[0] if top[2] >= 0.10 else "Continue"
-    return [{"name": n, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n == best}
-            for n, c, v, note in rows]
+    return [{"name": n_, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n_ == best}
+            for n_, c, v, note in rows]
+
+
+def next_prompt(a):
+    """Dollars for your next prompt: a typical prompt, plus the one-off cold re-read if the cache is cold."""
+    if a.prompt_cost is None:
+        return a.warm_cost if a.cache_left > 0 else a.cold_cost
+    return a.prompt_cost + (0 if a.cache_left > 0 else a.cold_cost - a.warm_cost)
 
 
 def cost_level(a):
-    """Colour by what the next message costs: under 1% of a 5-hour limit green, under 5% amber, else red."""
-    cost = a.warm_cost if a.cache_left > 0 else a.cold_cost
+    """Colour by what the next prompt costs: under 1% of a 5-hour limit green, under 5% amber, else red."""
+    cost = next_prompt(a)
     points = a.points5(cost)
     points = cost / 0.38 if points is None else points
     return OK if points < 1 else WATCH if points < 5 else ACT
@@ -180,7 +235,7 @@ def judge(a, cap, watch):
     return a
 
 
-def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=None, ratio_week=None):
+def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=None, ratio_week=None, starts=None):
     """Advice for each chat active in the last day, most recent first. `records` is time-sorted."""
     by = {}
     for record in reversed(records):
@@ -205,8 +260,10 @@ def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=N
             ratio5=ratio5, ratio_week=ratio_week)
         if window_start:
             advice.cost_in_window = sum(r.cost for r in items if r.ts >= window_start)
+            advice.requests_in_window = sum(1 for r in items if r.ts >= window_start)
             if window_total > 0:
                 advice.window_share = advice.cost_in_window / window_total
+        advice.prompt_cost, advice.prompt_requests, advice.prompt_heavy = prompts(items, (starts or {}).get(session))
         result.append(judge(advice, cfg["compact_at"], cfg["watch_at"]))
     return sorted(result, key=lambda a: a.last_ts, reverse=True)
 

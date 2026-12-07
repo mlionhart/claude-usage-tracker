@@ -84,6 +84,7 @@ class LogReader:
         self.offsets = {}
         self.records = {}
         self.titles = {}
+        self.starts = {}        # session -> set of times you sent a prompt
         self.last_activity = 0.0
         self.lock = threading.Lock()
 
@@ -134,6 +135,8 @@ class LogReader:
                 pass
             return False
         if b'"usage"' not in raw:
+            if b'"type":"user"' in raw and b'"tool_result"' not in raw:
+                self._prompt(raw, cutoff)
             return False
         parsed = parse_line(raw)
         if not parsed or parsed[1].ts < cutoff:
@@ -147,6 +150,24 @@ class LogReader:
                 record.ts = min(old.ts, record.ts)
             self.records[key] = record
         return True
+
+    def _prompt(self, raw, cutoff):
+        """Note when you sent a prompt (a user line that is not a tool result or injected context)."""
+        try:
+            entry = json.loads(raw)
+            if (entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain")
+                    or entry.get("isCompactSummary") or "toolUseResult" in entry):
+                return
+            ts = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+            if ts >= cutoff:
+                with self.lock:
+                    self.starts.setdefault(entry["sessionId"], set()).add(ts)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+
+    def prompt_starts(self):
+        with self.lock:
+            return {k: list(v) for k, v in self.starts.items()}
 
     def snapshot(self):
         with self.lock:

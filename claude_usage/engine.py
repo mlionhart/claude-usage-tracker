@@ -159,7 +159,8 @@ class Engine:
         state.loading = False
         window = state.five.resets_at - state.five.length if state.five.resets_at else None
         state.advice = advisor.assess(self.records, self.reader.titles, now, self.cfg, window,
-                                      ratio5=state.five.ratio, ratio_week=state.week.ratio)
+                                      ratio5=state.five.ratio, ratio_week=state.week.ratio,
+                                      starts=self.reader.prompt_starts())
         return state
 
     def tick(self):
