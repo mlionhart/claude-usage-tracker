@@ -108,10 +108,20 @@ def options(a):
          f"Costs the same as a message now, then about {money(a, later)} each. Saving is per message after."),
         ("/clear", fresh, now - fresh, "Starts empty, so the context is lost. Saving is on the next message."),
     ]
-    top = max(rows, key=lambda r: r[2])
+    # /clear throws the conversation away, so it is only starred for a chat that has gone idle.
+    pool = rows if a.idle > RECENT else rows[:2]
+    top = max(pool, key=lambda r: r[2])
     best = top[0] if top[2] >= 0.10 else "Continue"
     return [{"name": n, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n == best}
             for n, c, v, note in rows]
+
+
+def cost_level(a):
+    """Colour by what the next message costs: under 1% of a 5-hour limit green, under 5% amber, else red."""
+    cost = a.warm_cost if a.cache_left > 0 else a.cold_cost
+    points = a.points5(cost)
+    points = cost / 0.38 if points is None else points
+    return OK if points < 1 else WATCH if points < 5 else ACT
 
 
 def judge(a, cap, watch):

@@ -189,6 +189,7 @@ class Dashboard:
         book.add(chats, text="Chats")
         controls = tk.Frame(chats, bg=BG)
         controls.pack(fill="x", padx=s(10), pady=(s(8), 0))
+        self.open_chats, self._hits = set(), {}
         self.range = tk.StringVar(value=self.engine.cfg.get("chats_range", "Last 7 days"))
         if self.range.get() not in RANGES:
             self.range.set("Last 7 days")
@@ -213,6 +214,8 @@ class Dashboard:
         self.chats.pack(fill="both", expand=True)
         self.chats.bind("<Configure>", lambda _e: self._redraw())
         self.chats.bind("<MouseWheel>", self._scroller(self.chats))
+        self.chats.bind("<Button-1>", lambda e: self._toggle_chat(self.chats, e))
+        self.canvas.bind("<Button-1>", lambda e: self._toggle_chat(self.canvas, e))
 
         looking = tk.Frame(book, bg=BG)
         book.add(looking, text="Review")
@@ -348,6 +351,7 @@ class Dashboard:
     def _draw_limits(self, state, records, now):
         c, s = self.canvas, self.s
         c.delete("all")
+        self._hits.pop(c, None)
         left, width = s(16), max(s(300), c.winfo_width() - s(32))
         y = s(12)
         tokens_minute, dollars_hour = metrics.burn(records, 30, now)
@@ -390,6 +394,16 @@ class Dashboard:
                                        f"You are {verdict} an even pace.", MUTED)
                 y += s(20)
             y += s(14)
+
+        window = state.five.resets_at - state.five.length if state.five.resets_at else None
+        recent = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg, window,
+                                max_age=7 * 86400, ratio5=state.five.ratio, ratio_week=state.week.ratio)[:3]
+        if recent:
+            self._text(c, left, y, "Recent chats", bold=True)
+            y += s(28)
+            for a in recent:
+                y = self._chat_item(c, a, left, width, y, now)
+            y += s(10)
 
         reading = state.reading
         if reading:
@@ -478,98 +492,98 @@ class Dashboard:
         model = a.model.replace("claude-", "")
         return model if self.group.get() else f"{a.project} · {model}"
 
-    def _chat_card(self, a, left, width, y, tones, now):
-        """A full card for a chat that was active recently. Returns the new y."""
-        c, s, cfg = self.chats, self.s, self.engine.cfg
-        tone = tones[a.level]
+    def _chat_item(self, canvas, a, left, width, y, now):
+        """One chat as a short card: next-message cost first, details on click. Returns the new y."""
+        c, s, cfg = canvas, self.s, self.engine.cfg
+        tones = {advisor.OK: hexcolor(icons.GREEN), advisor.WATCH: hexcolor(icons.AMBER),
+                 advisor.ACT: hexcolor(icons.RED)}
+        warm = a.cache_left > 0
+        cost = a.warm_cost if warm else a.cold_cost
+        tone = tones[advisor.cost_level(a)]
+        key = (a.title, a.project, a.model)
+        top = y
         c.create_rectangle(left, y, left + width, y + s(2), fill=TRACK, width=0)
         y += s(10)
-        self._text(c, left, y, a.title[:48], size=10, bold=True)
-        self._text(c, left + width, y + s(2), self._where(a),
-                   MUTED, 8, anchor="ne")
-        y += s(24)
-        self._bar(c, left, y, width, s(10), a.context / a.window * 100, tone)
-        for mark, name in ((cfg["watch_at"], "getting large"), (cfg["compact_at"], "compact line")):
-            at = left + width * mark / a.window
-            c.create_line(at, y - s(3), at, y + s(13), fill=FG)
-            self._text(c, at, y + s(14), f"{fmt.count(mark)} {name}", MUTED, 7, anchor="n")
-        self._text(c, left, y + s(14), f"{fmt.count(a.context)} now", FG, 8)
-        y += s(38)
-        if a.cache_left > 0:
-            cache = f"Cache warm for {fmt.duration(a.cache_left)} more"
-            self._bar(c, left, y + s(3), s(160), s(8), a.cache_left / a.ttl * 100, BLUE)
-        else:
-            cache = f"Cache expired {fmt.duration(-a.cache_left)} ago"
-            self._bar(c, left, y + s(3), s(160), s(8), 0, BLUE)
-        self._text(c, left + s(172), y, cache, FG, 9)
-        self._text(c, left + width, y, f"next message: ${a.warm_cost:.2f} warm · ${a.cold_cost:.2f} cold",
-                   MUTED, 9, anchor="ne")
+        opened = key in self.open_chats
+        self._text(c, left, y, ("▼ " if opened else "▶ ") + a.title[:50], size=11, bold=True)
+        self._text(c, left + width, y + s(2), self._where(a), MUTED, 8, anchor="ne")
+        y += s(28)
+        points = a.points5(cost)
+        big = f"≈ {advisor.points_text(points)}" if points is not None else f"${cost:.2f}"
+        self._text(c, left, y, big, tone, 22, True)
+        pill = "WARM" if warm else "COLD"
+        self._text(c, left + width, y + s(8), pill, FG, 9, True, "ne")
+        sub = (f"${cost:.2f} · " if points is not None else "") + "next message of your 5-hour limit"
+        self._text(c, left, y + s(40), sub, MUTED, 9)
+        y += s(62)
+        status = (f"Cache warm · {fmt.duration(a.cache_left)} left" if warm
+                  else f"Cache cold · {fmt.duration(-a.cache_left)} ago")
+        self._text(c, left, y, status, tone, 10, True)
         y += s(22)
-        if a.ratio5 is not None:
-            text = (f"= {advisor.points_text(a.points5(a.warm_cost))} warm, "
-                    f"{advisor.points_text(a.points5(a.cold_cost))} cold of your 5-hour limit")
-            if a.ratio_week is not None:
-                text += (f"  ·  {advisor.points_text(a.pointsweek(a.warm_cost))} / "
-                         f"{advisor.points_text(a.pointsweek(a.cold_cost))} of the weekly limit")
-            self._text(c, left + width, y, text, MUTED, 8, anchor="ne")
-        y += s(20)
-        self._text(c, left, y, a.headline, tone, 10, True)
+        idle = "" if a.idle <= advisor.RECENT else f" · idle {fmt.duration(a.idle)}"
+        self._text(c, left, y, a.headline + idle, MUTED, 9)
         y += s(22)
-        item = c.create_text(left, y, text=a.detail, fill=FG, font=self.font(9), anchor="nw", width=width)
-        y = c.bbox(item)[3] + s(6)
+        opts = advisor.options(a)
+        best = next((o for o in opts if o["best"] and o["save"]), None)
+        if best:
+            self._text(c, left, y, f"★ {best['name']} saves ≈ {best['save']}", hexcolor(icons.GREEN), 12, True)
+            y += s(26)
         if a.command:
             self._text(c, left, y, "→ " + a.command, BLUE, 9, True)
             y += s(22)
-        for o in advisor.options(a):
-            text = f"{o['name']}: {o['cost']}" + (f" · saves {o['save']}" if o["save"] else "")
-            if o["best"]:
-                self._text(c, left, y, "★ " + text, tone, 10, True)
-                y += s(22)
-            else:
-                self._text(c, left, y, text, MUTED, 8)
-                y += s(18)
-        extras = []
-        if a.window_share is not None and a.cost_in_window:
-            extras.append(f"{a.window_share:.0%} of this 5-hour window's usage on this PC")
-        if a.last_reset:
-            extras.append(f"last compacted or cleared {fmt.duration(now - a.last_reset)} ago")
-        if extras:
-            self._text(c, left, y, " · ".join(extras), MUTED, 8)
-            y += s(20)
-        return y + s(10)
-
-    def _chat_row(self, a, left, width, y, tones):
-        """A compact two-line row for a chat that has been idle a while. Returns the new y."""
-        c, s = self.chats, self.s
-        self._text(c, left, y, a.title[:60], size=9, bold=True)
-        self._text(c, left + width, y + s(1), self._where(a),
-                   MUTED, 8, anchor="ne")
-        y += s(22)
-        self._bar(c, left, y + s(3), s(150), s(6), a.context / a.window * 100, tones[a.level])
-        text = f"{fmt.count(a.context)} · idle {fmt.duration(a.idle)}"
-        if a.ratio5 is not None:
-            text += f" · resuming costs ≈ {advisor.points_text(a.points5(a.cold_cost))} of 5-hour"
-        if a.last_reset:
-            text += f" · compacted {fmt.duration(a.idle + (a.last_ts - a.last_reset))} ago"
-        self._text(c, left + s(164), y, text, MUTED, 8)
-        if a.command:
-            y += s(18)
-            self._text(c, left + s(164), y, "→ " + a.command, BLUE, 8, True)
+        if opened:
+            self._bar(c, left, y, width, s(10), a.context / a.window * 100, tones[a.level])
+            for mark, name in ((cfg["watch_at"], "getting large"), (cfg["compact_at"], "compact line")):
+                at = left + width * mark / a.window
+                c.create_line(at, y - s(3), at, y + s(13), fill=FG)
+                self._text(c, at, y + s(14), f"{fmt.count(mark)} {name}", MUTED, 7, anchor="n")
+            self._text(c, left, y + s(14), f"{fmt.count(a.context)} now", FG, 8)
+            y += s(40)
+            pairs = [("Context", f"{fmt.count(a.context)} of {fmt.count(a.window)}"),
+                     ("Next message, cache warm", f"${a.warm_cost:.2f}"
+                      + (f" · {advisor.points_text(a.points5(a.warm_cost))}" if a.ratio5 is not None else "")),
+                     ("Next message, cache cold", f"${a.cold_cost:.2f}"
+                      + (f" · {advisor.points_text(a.points5(a.cold_cost))}" if a.ratio5 is not None else ""))]
+            if a.ratio_week is not None:
+                pairs.append(("Weekly limit (warm / cold)", f"{advisor.points_text(a.pointsweek(a.warm_cost))} / "
+                                                           f"{advisor.points_text(a.pointsweek(a.cold_cost))}"))
+            if a.window_share is not None and a.cost_in_window:
+                pairs.append(("Share of this 5-hour window", f"{a.window_share:.0%}"))
+            if a.last_reset:
+                pairs.append(("Last compacted or cleared", f"{fmt.duration(now - a.last_reset)} ago"))
+            for name, value in pairs:
+                self._text(c, left, y, name, MUTED, 9)
+                self._text(c, left + width, y, value, FG, 9, anchor="ne")
+                y += s(20)
             y += s(6)
-        for o in advisor.options(a):
-            if o["best"] and o["save"]:
-                y += s(16)
-                self._text(c, left + s(164), y, f"★ {o['name']}: saves {o['save']}", tones[advisor.OK], 9, True)
-        return y + s(26)
+            item = c.create_text(left, y, text=a.detail, fill=FG, font=self.font(9), anchor="nw", width=width)
+            y = c.bbox(item)[3] + s(8)
+            for o in opts:
+                text = f"{o['name']}: {o['cost']}" + (f" · saves {o['save']}" if o["save"] else "")
+                self._text(c, left, y, ("★ " if o["best"] else "") + text,
+                           hexcolor(icons.GREEN) if o["best"] else FG, 9, True)
+                y += s(18)
+                self._text(c, left, y, o["note"], MUTED, 8)
+                y += s(20)
+        y += s(10)
+        self._hits.setdefault(canvas, []).append((top, y, key))
+        return y
+
+    def _toggle_chat(self, canvas, event):
+        at = canvas.canvasy(event.y)
+        for top, bottom, key in self._hits.get(canvas, []):
+            if top <= at < bottom:
+                self.open_chats.symmetric_difference_update({key})
+                self._redraw()
+                return
 
     def _draw_chats(self, state, now):
         c, s = self.chats, self.s
         position = c.yview()[0]
         c.delete("all")
+        self._hits.pop(c, None)
         left, width = s(16), max(s(300), c.winfo_width() - s(32))
         y = s(8)
-        tones = {advisor.OK: hexcolor(icons.GREEN), advisor.WATCH: hexcolor(icons.AMBER),
-                 advisor.ACT: hexcolor(icons.RED)}
         rows, total = self._chat_rows(state, now)
         shown = f"{len(rows)} of {total} chats" if total > len(rows) else f"{total} chats"
         self.count.config(text=shown)
@@ -583,10 +597,7 @@ class Dashboard:
                 y += s(8)
                 self._text(c, left, y, project, hexcolor(icons.GREEN), 10, True)
                 y += s(28)
-            if a.idle <= advisor.RECENT:
-                y = self._chat_card(a, left, width, y, tones, now)
-            else:
-                y = self._chat_row(a, left, width, y, tones)
+            y = self._chat_item(c, a, left, width, y, now)
         y += s(8)
         c.create_rectangle(left, y, left + width, y + s(2), fill=TRACK, width=0)
         y += s(18)
