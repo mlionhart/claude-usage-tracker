@@ -158,11 +158,11 @@ class EngineTests(unittest.TestCase):
         subject = engine.Engine(config.load(), lambda s: None, FakeClient(),
                                 LogReader(os.path.join(self.folder.name, "none")))
         now = time.time()
-        self.assertEqual(subject.interval(now), 60)           # idle, no log activity
+        self.assertEqual(subject.interval(now), 120)          # idle, no log activity
         subject.last_rate_limit = now - 60
         self.assertEqual(subject.interval(now), 180)
         subject.last_rate_limit = now - 2000
-        self.assertEqual(subject.interval(now), 60)
+        self.assertEqual(subject.interval(now), 120)
 
 
 def chat(context, idle, now=NOW, session="s1", model="claude-opus-5-5", n=6, write="h"):
@@ -313,7 +313,7 @@ class UiTests(unittest.TestCase):
         at_reset, full_at = metrics.projection(gauge, 50, NOW)
         self.assertEqual((at_reset, full_at), (150, NOW + 3600))
 
-
+
 
 class PromptTests(unittest.TestCase):
     def test_exact_prompt_boundaries_beat_the_gap_guess(self):

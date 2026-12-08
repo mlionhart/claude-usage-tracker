@@ -30,8 +30,8 @@ DATA_DIR = LOCAL_APP_DATA / "ClaudeUsageTray"
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or PROFILE / ".claude")
 
 DEFAULTS = {
-    "poll_active_seconds": 60,   # official checks while Claude Code is working
-    "poll_idle_seconds": 60,     # claude.ai chat use leaves no local trace, so idle still checks
+    "poll_active_seconds": 120,  # official checks while Claude Code is working (Anthropic throttles faster polling)
+    "poll_idle_seconds": 120,   # claude.ai chat use leaves no local trace, so idle still checks
     "estimates": True,           # move the numbers between official checks
     "alerts": True,
     "alert_thresholds": [75, 90, 100],
