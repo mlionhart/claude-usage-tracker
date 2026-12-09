@@ -12,7 +12,7 @@ SCAN_SECONDS = 2
 ACTIVE_WINDOW = 180
 JUMP_POINTS = 5       # an estimated jump this big triggers an early check
 EARLY_GAP = 30        # never check officially more often than this
-STALE_AFTER = 660
+STALE_AFTER = 1500      # grey out only after this long without an official reading (rate limits cause 10-15 min gaps)
 COOL_OFF = 900          # after a rate limit, check less often for this long
 COOL_OFF_INTERVAL = 180
 
