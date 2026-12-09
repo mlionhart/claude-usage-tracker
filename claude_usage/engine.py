@@ -149,8 +149,8 @@ class Engine:
         costs = estimate.Costs(self.records)
         state = State()
         enabled = self.cfg["estimates"]
-        state.five = estimate.gauge(history, "five_hour", "5-hour", costs, enabled, now)
-        state.week = estimate.gauge(history, "week", "Weekly", costs, enabled, now)
+        state.five = estimate.gauge(history, "five_hour", "5-hour", costs, enabled, now, self.cfg["ratio_since"])
+        state.week = estimate.gauge(history, "week", "Weekly", costs, enabled, now, self.cfg["ratio_since"])
         state.reading = history[-1] if history else None
         state.error = self.error
         state.stale = not state.reading or now - state.reading.fetched_at > STALE_AFTER

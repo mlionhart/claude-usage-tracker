@@ -75,7 +75,7 @@ def learn_ratio(history, name, costs):
     return None
 
 
-def gauge(history, name, label, costs, enabled=True, now=None):
+def gauge(history, name, label, costs, enabled=True, now=None, learn_since=0):
     now = now or time.time()
     result = Gauge(label)
     if not history:
@@ -86,7 +86,8 @@ def gauge(history, name, label, costs, enabled=True, now=None):
         return result
     result.length = limit.length
     result.resets_at = limit.resets_at
-    result.ratio = learn_ratio(history, name, costs)
+    # Readings from before a plan change say nothing about what a dollar costs now.
+    result.ratio = learn_ratio([r for r in history if r.fetched_at >= learn_since], name, costs)
     usable = enabled and result.ratio is not None
 
     if limit.resets_at and now >= limit.resets_at:

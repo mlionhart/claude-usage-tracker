@@ -41,6 +41,7 @@ DEFAULTS = {
     "compact_at": 400_000,       # context size where the advisor says to compact or clear
     "watch_at": 150_000,         # context size where it starts to say "getting large"
     "cache_ttl_seconds": 3600,   # used until a chat's own cache writes show the real one
+    "ratio_since": 0,            # epoch seconds: learn dollars-to-percent only from readings after this (set on a plan change)
     "mirror_url": "",            # optional phone page: your server's push address, e.g. http://100.x.x.x:8041
     "mirror_secret": "",         # shared secret the server expects with each push
 }
