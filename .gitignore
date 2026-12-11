@@ -4,3 +4,6 @@ __pycache__/
 *.log
 history.jsonl
 config.json
+
+# Local notes for Claude (HQ map flags); not published
+CLAUDE.md
