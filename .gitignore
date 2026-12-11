@@ -5,5 +5,5 @@ __pycache__/
 history.jsonl
 config.json
 
-# Local notes for Claude (HQ map flags); not published
-CLAUDE.md
+# Personal Claude notes (HQ map flags, which name open security gaps); never published
+CLAUDE.local.md
