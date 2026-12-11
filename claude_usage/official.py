@@ -5,12 +5,14 @@ This program does not refresh or rewrite credentials itself. When the token
 has expired it asks the Claude Code CLI for `/usage`, which costs no tokens.
 """
 
+import ctypes
 import json
 import logging
 import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -164,6 +166,18 @@ def parse_cli(text, now=None):
     return reading
 
 
+def broken_install(exe):
+    """Why `exe` cannot run, or "". An interrupted npm install leaves a text placeholder named claude.exe,
+    and starting it makes Windows show an 'Unsupported 16-Bit Application' dialog."""
+    folder = os.path.dirname(exe)
+    for candidate in (exe, os.path.join(folder, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")):
+        if candidate.lower().endswith(".exe") and os.path.isfile(candidate):
+            with open(candidate, "rb") as handle:
+                if handle.read(2) != b"MZ":
+                    return "Claude Code is not installed properly (claude.exe is a placeholder). Reinstall it with npm and allow its install script"
+    return ""
+
+
 class Client:
     def __init__(self):
         self.last_cli = 0.0
@@ -201,6 +215,9 @@ class Client:
         exe = shutil.which("claude")
         if not exe:
             raise FetchError("Login expired and the `claude` command was not found")
+        problem = broken_install(exe)
+        if problem:
+            raise FetchError(problem)
         wait = CLI_MIN_GAP - (time.time() - self.last_cli)
         if wait > 0:
             raise Deferred(wait)
@@ -208,6 +225,8 @@ class Client:
         env = {k: v for k, v in os.environ.items()
                if k == "CLAUDE_CONFIG_DIR" or not k.startswith(("CLAUDE", "ANTHROPIC"))}
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            ctypes.windll.kernel32.SetErrorMode(0x8003)    # no error dialogs from a child that fails to start
         try:
             result = subprocess.run(
                 [exe, "-p", "/usage"], cwd=config.DATA_DIR, env=env, stdin=subprocess.DEVNULL,

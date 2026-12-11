@@ -329,6 +329,20 @@ class PromptTests(unittest.TestCase):
         cost, requests, heavy = advisor.prompts(items, starts)
         self.assertEqual((cost, requests), (3.0, 3))
         self.assertEqual(heavy, 3.0)
+
+
+class BrokenInstallTests(unittest.TestCase):
+    def test_placeholder_claude_exe_is_detected_without_running_it(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir = os.path.join(folder, "node_modules", "@anthropic-ai", "claude-code", "bin")
+            os.makedirs(bin_dir)
+            with open(os.path.join(bin_dir, "claude.exe"), "wb") as f:
+                f.write(b'echo "Error: not installed"')
+            self.assertIn("placeholder", official.broken_install(os.path.join(folder, "claude.CMD")))
+            with open(os.path.join(bin_dir, "claude.exe"), "wb") as f:
+                f.write(b"MZ\x90\x00")
+            self.assertEqual(official.broken_install(os.path.join(folder, "claude.CMD")), "")
 
 if __name__ == "__main__":
     unittest.main()
