@@ -344,6 +344,16 @@ class BrokenInstallTests(unittest.TestCase):
                 f.write(b"MZ\x90\x00")
             self.assertEqual(official.broken_install(os.path.join(folder, "claude.CMD")), "")
 
+class TitleTests(unittest.TestCase):
+    def test_your_name_beats_the_automatic_one(self):
+        reader = LogReader(".")
+        reader._take(b'{"type":"ai-title","aiTitle":"Auto","sessionId":"a"}\n', 0)
+        self.assertEqual(reader.titles["a"], "Auto")
+        reader._take(b'{"type":"custom-title","customTitle":"Mine","sessionId":"a"}\n', 0)
+        reader._take(b'{"type":"ai-title","aiTitle":"Auto again","sessionId":"a"}\n', 0)
+        self.assertEqual(reader.titles["a"], "Mine")
+
+
 if __name__ == "__main__":
     unittest.main()
 

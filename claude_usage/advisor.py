@@ -42,6 +42,8 @@ class Advice:
     prompt_cost: float | None = None   # typical cost of one prompt of yours (all its requests)
     prompt_requests: int = 1
     prompt_heavy: float | None = None  # a heavier prompt (about 1 in 5 costs more than this)
+    prompt_tokens: int | None = None  # tokens processed by a typical prompt, across all its requests
+    prompt_cached: float | None = None  # share of those re-read from the cache
     window_share: float | None = None
     ratio5: float | None = None       # 5-hour percentage points per dollar, learned from readings
     ratio_week: float | None = None
@@ -66,10 +68,10 @@ def cache_ttl(items, default):
 PROMPT_GAP = 60         # requests closer together than this (seconds) count as one prompt
 
 
-def prompts(items, starts=None):
-    """(typical cost, typical requests, heavy cost) of one prompt, from this chat's last day. Uses the
-    times you sent prompts when the logs have them; otherwise guesses a prompt as a run of requests
-    with no gap over PROMPT_GAP."""
+def _groups(items, starts=None):
+    """This chat's last 12 prompts from its last day, each a list of requests. Uses the times you sent
+    prompts when the logs have them; otherwise guesses a prompt as a run of requests with no gap over
+    PROMPT_GAP."""
     tail = [r for r in items if r.ts >= items[-1].ts - 86400]
     marks = sorted(t for t in (starts or ()) if t >= tail[0].ts - 600)
     groups = []
@@ -89,12 +91,37 @@ def prompts(items, starts=None):
                 cur = []
             cur.append(after)
         groups.append(cur)
-    groups = groups[-12:]
+    return groups[-12:]
+
+
+def prompts(items, starts=None):
+    """(typical cost, typical requests, heavy cost) of one prompt."""
+    groups = _groups(items, starts)
     if len(groups) < 3:
         return None, 1, None
     costs = sorted(sum(r.cost for r in g) for g in groups)
     sizes = sorted(len(g) for g in groups)
     return costs[len(costs) // 2], max(1, sizes[len(sizes) // 2]), costs[int(len(costs) * 0.8)]
+
+
+def prompt_size(items, starts=None):
+    """(typical tokens, share re-read from the cache) of one prompt, or (None, None)."""
+    groups = _groups(items, starts)
+    if len(groups) < 3:
+        return None, None
+    sizes = sorted(sum(r.tokens for r in g) for g in groups)
+    total = sum(sizes)
+    cached = sum(r.cache_read for g in groups for r in g)
+    return sizes[len(sizes) // 2], cached / total if total else None
+
+
+def per_50k(records, now, ratio5):
+    """(5-hour points for 50K tokens, share of them cached), at the mix of the last 7 days, or None."""
+    recent = [r for r in records if r.ts >= now - 7 * 86400]
+    total = sum(r.tokens for r in recent)
+    if ratio5 is None or not total:
+        return None
+    return 50_000 * sum(r.cost for r in recent) / total * ratio5, sum(r.cache_read for r in recent) / total
 
 
 def last_reset(items):
@@ -264,6 +291,7 @@ def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=N
             if window_total > 0:
                 advice.window_share = advice.cost_in_window / window_total
         advice.prompt_cost, advice.prompt_requests, advice.prompt_heavy = prompts(items, (starts or {}).get(session))
+        advice.prompt_tokens, advice.prompt_cached = prompt_size(items, (starts or {}).get(session))
         result.append(judge(advice, cfg["compact_at"], cfg["watch_at"]))
     return sorted(result, key=lambda a: a.last_ts, reverse=True)
 

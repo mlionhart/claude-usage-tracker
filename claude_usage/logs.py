@@ -84,6 +84,7 @@ class LogReader:
         self.offsets = {}
         self.records = {}
         self.titles = {}
+        self.renamed = set()    # sessions you named yourself, which beat the automatic name
         self.starts = {}        # session -> set of times you sent a prompt
         self.last_activity = 0.0
         self.lock = threading.Lock()
@@ -131,6 +132,15 @@ class LogReader:
             try:
                 entry = json.loads(raw)
                 self.titles[entry["sessionId"]] = str(entry["customTitle"])
+                self.renamed.add(entry["sessionId"])
+            except (ValueError, KeyError, TypeError):
+                pass
+            return False
+        if b'"ai-title"' in raw[:80]:
+            try:
+                entry = json.loads(raw)
+                if entry["sessionId"] not in self.renamed:
+                    self.titles[entry["sessionId"]] = str(entry["aiTitle"])
             except (ValueError, KeyError, TypeError):
                 pass
             return False

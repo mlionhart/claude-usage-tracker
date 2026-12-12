@@ -399,6 +399,11 @@ class Dashboard:
         recent = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg, window,
                                 max_age=7 * 86400, ratio5=state.five.ratio, ratio_week=state.week.ratio,
                                 starts=self.engine.reader.prompt_starts())[:3]
+        size = advisor.per_50k(self.engine.records, now, state.five.ratio)
+        if size:
+            self._text(c, left, y, f"50K tokens ≈ {size[0]:.2f}% of your 5-hour limit, at your "
+                                   f"7-day mix ({size[1]:.0%} cached). An estimate.", MUTED, 9)
+            y += s(26)
         if recent:
             self._text(c, left, y, "Recent chats", bold=True)
             y += s(28)
@@ -520,6 +525,8 @@ class Dashboard:
         y += s(62)
         status = (f"Cache warm · {fmt.duration(a.cache_left)} left" if warm
                   else f"Cache cold · {fmt.duration(-a.cache_left)} ago")
+        if warm and a.cold_cost >= advisor.MIN_COLD_COST:
+            status += f" · going cold costs ≈ {advisor.money(a, a.cold_cost)}"
         self._text(c, left, y, status, tone, 10, True)
         y += s(22)
         idle = "" if a.idle <= advisor.RECENT else f" · idle {fmt.duration(a.idle)}"
@@ -552,6 +559,9 @@ class Dashboard:
             if a.window_share is not None and a.cost_in_window:
                 pairs.append(("Share of this 5-hour window", f"{a.window_share:.0%}"))
                 pairs.append(("This window: cost / requests", f"${a.cost_in_window:.2f} / {a.requests_in_window}"))
+            if a.prompt_tokens is not None:
+                pairs.append(("Tokens per prompt (typical)",
+                              f"{fmt.count(a.prompt_tokens)} · {a.prompt_cached:.0%} cached"))
             if a.prompt_heavy is not None:
                 pairs.append(("Heavy prompt (about 1 in 5)", advisor.money(a, a.prompt_heavy + (0 if warm else a.cold_cost - a.warm_cost))))
             if a.last_reset:

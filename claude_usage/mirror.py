@@ -80,6 +80,8 @@ def _chat(a, now):
         "prompt_heavy_warm": None if a.prompt_heavy is None else round(a.prompt_heavy, 4),
         "prompt_heavy5": None if a.prompt_heavy is None or a.points5(a.prompt_heavy) is None else advisor.points_text(a.points5(a.prompt_heavy)),
         "prompt_heavy5_cold": None if a.prompt_heavy is None or a.points5(a.prompt_heavy + a.cold_cost - a.warm_cost) is None else advisor.points_text(a.points5(a.prompt_heavy + a.cold_cost - a.warm_cost)),
+        "prompt_tokens": None if a.prompt_tokens is None else f"{fmt.count(a.prompt_tokens)} · {a.prompt_cached:.0%} cached",
+        "cold_note": advisor.money(a, a.cold_cost) if a.cache_left > 0 and a.cold_cost >= advisor.MIN_COLD_COST else "",
         "prompt_reqs": a.prompt_requests if a.prompt_cost is not None else 0,
         "win_cost": round(a.cost_in_window, 2), "win_requests": a.requests_in_window,
         "share": None if a.window_share is None or not a.cost_in_window else round(a.window_share, 3),
@@ -129,7 +131,11 @@ def snapshot(state, records, titles, cfg, now=None, starts=None):
         "meta": f"{fmt.clock(e.ts)} · {e.title[:50]} · {e.project} · {e.model.replace('claude-', '')} · "
                 f"{fmt.count(e.context)}",
         "tip": e.tip} for e in data.events[:REVIEW_EVENTS]]
+    size = advisor.per_50k(records, now, ratio5)
+    per_50k = "" if not size else (f"50K tokens ≈ {size[0]:.2f}% of your 5-hour limit, at your "
+                                   f"7-day mix ({size[1]:.0%} cached). An estimate.")
     return {
+        "per_50k": per_50k,
         "five": five, "week": week, "stale": bool(state.stale), "error": state.error or "",
         "extra": extra, "window_stats": block_stats,
         "chats": [_chat(a, now) for a in advice[:MAX_CHATS]],

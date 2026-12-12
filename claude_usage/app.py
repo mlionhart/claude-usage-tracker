@@ -90,7 +90,8 @@ class ContextAlerts:
                 if token not in self.fired:
                     self.fired.add(token)
                     messages.append(f"\"{a.title}\": cache ends in {fmt.duration(a.cache_left)}. "
-                                    f"Coming back cold would cost about ${a.cold_cost:.2f}.")
+                                    f"Coming back cold would cost about {advisor.money(a, a.cold_cost)}"
+                                    + (" of your 5-hour limit." if a.ratio5 is not None else "."))
         return messages
 
 
