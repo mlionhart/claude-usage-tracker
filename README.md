@@ -99,6 +99,12 @@ Set `mirror_url` and `mirror_secret` in `config.json` and the app POSTs a small 
 a minute, with the secret in an `X-Push-Secret` header. You supply the receiver, for example a tiny
 page on your own server behind a login. Failures are logged and ignored.
 
+If the address is a Tailscale one (100.64.0.0/10 or `*.ts.net`), nothing is sent unless Tailscale is running and one
+of your machines has that address. Set `mirror_tailscale_name` to your server's full Tailscale name (for example
+`myserver.tail1234.ts.net`) to allow that one machine only; set it too if `mirror_url` uses a short name. Without
+Tailscale, use an `https://` address: over plain `http://` the secret can be read on the way. `mirror_url` has to be
+the final address, since redirects are not followed.
+
 ## Tests
 
 ```

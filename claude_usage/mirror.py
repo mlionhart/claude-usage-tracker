@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.request
 
-from . import advisor, fmt, metrics, review
+from . import advisor, fmt, metrics, review, tailnet
 
 INTERVAL = 30       # seconds between pushes; also keeps the page's "updated" time honest
 TIMEOUT = 8
@@ -152,13 +152,21 @@ def snapshot(state, records, titles, cfg, now=None, starts=None):
     }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would carry the secret along to wherever a redirect points."""
+    def redirect_request(self, *args):
+        return None
+
+
 class Mirror:
     def __init__(self, cfg, engine=None):
         self.cfg = cfg
         self.engine = engine
         self.url = str(cfg.get("mirror_url") or "").rstrip("/")
         self.secret = str(cfg.get("mirror_secret") or "")
+        self.server = str(cfg.get("mirror_tailscale_name") or "")
         self.enabled = bool(self.url and self.secret)
+        self.noted = ""
         self.last_sent = 0.0
         self.busy = threading.Lock()
 
@@ -172,14 +180,33 @@ class Mirror:
         self.last_sent = now
         threading.Thread(target=self._send, args=(state,), daemon=True).start()
 
+    def _note(self, text):
+        """One log line per change, not one per push."""
+        if text and text != self.noted:
+            logging.warning("mirror: %s", text)
+        self.noted = text
+
+    def _open(self, request):
+        handlers = [_NoRedirect]
+        if tailnet.is_local(self.url) or tailnet.applies(self.url, self.server):
+            handlers.append(urllib.request.ProxyHandler({}))    # straight there, never through a proxy
+        return urllib.request.build_opener(*handlers).open(request, timeout=TIMEOUT)
+
     def _send(self, state):
         try:
             body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg,
                                        starts=self.engine.reader.prompt_starts()))
+            why = tailnet.refusal(self.url, self.server)     # last thing before sending, so the answer is fresh
+            if why:
+                return self._note(f"nothing sent: {why}")
+            open_text = self.url.startswith("http:") and not tailnet.is_local(self.url) \
+                and not tailnet.applies(self.url, self.server)
+            self._note("mirror_url is plain http without Tailscale, so others on the way can read the secret; "
+                       "use https" if open_text else "")
             request = urllib.request.Request(
                 self.url + "/push", data=body.encode(), method="POST",
                 headers={"Content-Type": "application/json", "X-Push-Secret": self.secret})
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
+            with self._open(request) as reply:
                 reply.read()
         except Exception as error:      # the server or tailnet being down must never bother the tray app
             logging.warning("mirror push failed: %s", type(error).__name__)
