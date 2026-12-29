@@ -1,6 +1,7 @@
-"""Aggregations shown in the dashboard."""
+"""Aggregations shown on the page."""
 
 import csv
+import io
 import time
 from datetime import datetime, timedelta
 
@@ -97,14 +98,15 @@ def window_pace(gauge, now=None):
     return gauge.pct / (elapsed / 3600), elapsed / gauge.length
 
 
-def export_csv(records, path):
+def csv_text(records):
     fields = ["model", "session", "project", "subagent", "inp", "out", "thinking",
               "cache_read", "write_5m", "write_1h", "web_searches", "fast", "cost"]
-    with open(path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["time"] + fields)
-        for r in records:
-            row = [getattr(r, name) for name in fields]
-            # Stop spreadsheet apps treating a folder name as a formula.
-            row = [f"'{v}" if isinstance(v, str) and v[:1] in "=+-@" else v for v in row]
-            writer.writerow([datetime.fromtimestamp(r.ts).isoformat(timespec="seconds")] + row)
+    handle = io.StringIO(newline="")
+    writer = csv.writer(handle)
+    writer.writerow(["time"] + fields)
+    for r in records:
+        row = [getattr(r, name) for name in fields]
+        # Stop spreadsheet apps treating a folder name as a formula.
+        row = [f"'{v}" if isinstance(v, str) and v[:1] in "=+-@" else v for v in row]
+        writer.writerow([datetime.fromtimestamp(r.ts).isoformat(timespec="seconds")] + row)
+    return handle.getvalue()

@@ -104,7 +104,7 @@ class PushTests(Base):
         self.addCleanup(self.site.server_close)
         self.addCleanup(self.site.shutdown)
         self.patch(tailnet, "is_local", lambda url: False)
-        self.patch(mirror, "snapshot", lambda *a, **k: {"five": None})
+        self.patch(mirror, "view", lambda *a, **k: {"five": None})
         self.url = f"http://127.0.0.2:{self.site.server_port}"
 
     def push(self, name=NAME, times=1):

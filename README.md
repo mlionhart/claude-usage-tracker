@@ -24,10 +24,8 @@ both icons onto the taskbar.
 | White corner dot | Estimate, not yet confirmed by an official reading |
 | Gray | No official reading for 25 minutes or more |
 
-Hover for reset times. Left-click for the dashboard. In the dashboard, text grows when you
-stretch or maximize the window, and **Ctrl + mouse wheel** (or Ctrl + and Ctrl -, Ctrl 0 to
-reset) sets your preferred size, which is remembered. Right-click for refresh, estimates,
-alerts, **Start with Windows** and Quit.
+Hover for reset times. Left-click opens the window. Right-click for refresh, estimates, alerts,
+**Start with Windows** and Quit.
 
 ## Where the numbers come from
 
@@ -42,38 +40,30 @@ alerts, **Start with Windows** and Quit.
 - If the login has expired, the app runs `claude -p /usage` (no tokens used). It never
   writes your credentials itself.
 
-## Dashboard
+## The window
 
-Both limits with reset countdown, burn rate, projection and pace; per-model limits when
-your plan has them; weekly use by surface; extra usage credits; current window tokens,
-cache hit rate and savings, context size, subagent and large-context share; 24 h history
-and 14 day cost charts; totals by period, model, project and session; CSV export.
-Alerts fire at 75, 90 and 100 percent and when a limit resets.
+A web page served to this PC only, shown in an Edge app window (your default browser if Edge is missing). It follows
+Windows' light or dark setting, and the same page works on a phone. Ctrl and + or - changes the text size.
 
-## Chats tab: what to do with each conversation
+| Screen | Shows |
+|---|---|
+| **Now** | Week and 5-hour use with their pace, the week by day, work per 1%, your latest chats |
+| **Chats** | Each chat's size, what your next prompt costs, and whether `/compact` or `/clear` is worth it. "Costly moments": what cost extra in the last 7 days and what would have been cheaper |
+| **Trends** | One figure at a time per day or plan week, for everything, a project or a model |
+| **Tables** | Totals per period, model, project and chat; CSV export |
 
-For each chat from the last 24 hours: context size against the 1M window, a marker at 150K
-("getting large") and 400K (the compact line), a cache countdown (warm for about an hour
-after your last message), what the next message will cost warm versus cold, and a
-suggestion: keep going, `/compact` (same task, chat is large), or `/clear` / new chat
-(new task, or cache cold). A short guide to the commands is at the bottom of the tab. The
-tray tooltip shows the newest chat's size and cache time. Toast alerts fire when a chat
-passes the compact line or its cache is about to end (right-click: Context alerts).
+- `/compact` or `/clear` is suggested only when it cuts at least a fifth of a prompt's cost.
+- The black line on a bar is how much of the week or the 5 hours has passed.
+- "≈" is an estimate, not yet confirmed by an official reading.
+- The logs cannot show your intent, so treat costly moments as something to think about, not a verdict.
 
-Use the range menu (24 hours to 30 days), the filter box and **Group by project** to browse
-every chat. Recent chats get a full card, older ones a compact row.
+Alerts fire at 75, 90 and 100 percent, when a limit resets, when a chat passes the compact line, and when its cache is
+about to end. The thresholds are rules of thumb: change `compact_at`, `watch_at` or `cache_ttl_seconds` in `config.json`.
 
-## Review tab: what you could have done better
-
-A look back over the last day to 30 days, measured from your own logs: cold-cache resumes
-(coming back to a big chat after the cache ended), unexpected cache misses, and messages
-sent above the compact line, each with the extra API-equivalent cost and a suggestion. It
-also shows how often your messages were served from a warm cache. The logs cannot show your
-intent, so treat the items as prompts to think about, not verdicts.
-
-The thresholds are rules of thumb. Change `compact_at`, `watch_at` or
-`cache_ttl_seconds` in `config.json` (the app detects the real cache lifetime from each
-chat's own cache writes, and falls back to `cache_ttl_seconds`).
+**How the window is kept private:** the server listens on 127.0.0.1 only, on a new port and with a new key at each
+start. Without the key it gives out an empty page and no data, and it refuses requests that other websites send. The
+page can ask for a check, add or remove a mark, and export; it never gets your login. Its Edge profile is separate
+(`window` in the settings folder), so your extensions and browsing history stay out of it.
 
 ## Limits of what it shows
 
@@ -94,7 +84,7 @@ setting; you can add `poll_active_seconds`, `poll_idle_seconds`, `alert_threshol
 
 To remove it: turn off **Start with Windows**, Quit, then delete this folder and that one.
 
-## Trends (no screen yet)
+## Trends
 
 Claude Code deletes its logs after a while, so totals per hour, project and model are kept in `usage.db`: counts,
 sizes and list-price cost, each change of the official percentages, compactions, and events you mark. No message
@@ -107,14 +97,15 @@ python -m claude_usage.trends --mark 2027-01-03T17:00 "New plan"
 ```
 
 "$ per 1%" is the list-price value of the work done for each percent of the weekly limit. A blank means there is
-not enough data. "Test steps" is a guess from the text of the commands.
+not enough data. "Test steps" is a guess from the text of the commands. Marks can also be added under "Marks and figures".
 
 ## Phone view (optional, off by default)
 
-Set `mirror_url` and `mirror_secret` in `config.json` and the app POSTs a small JSON snapshot
-(both percentages, reset times, chat advice; never your login) to `<mirror_url>/push` every
+Set `mirror_url` and `mirror_secret` in `config.json` and the app POSTs a JSON snapshot
+(both percentages, reset times, chat advice with titles, trends with project and model names, and totals; never your
+login or any message text) to `<mirror_url>/push` every
 30 seconds, with the secret in an `X-Push-Secret` header. You supply the receiver, for example a tiny
-page on your own server behind a login. Failures are logged and ignored.
+server behind a login that stores it as `snapshot.json` next to `claude_usage/page/index.html`. Failures are logged and ignored.
 
 If the address is a Tailscale one (100.64.0.0/10 or `*.ts.net`), nothing is sent unless Tailscale is running and one
 of your machines has that address. Set `mirror_tailscale_name` to your server's full Tailscale name (for example

@@ -1,4 +1,4 @@
-"""Optional: push a snapshot of the dashboard to your own server so a phone page can show it.
+"""Optional: push what the page shows to your own server so a phone page can show it.
 
 Off unless `mirror_url` and `mirror_secret` are set in config.json. The snapshot holds
 percentages, reset times, chat advice and the Review summary. It never holds your Claude login
@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.request
 
-from . import advisor, fmt, metrics, review, tailnet
+from . import advisor, fmt, metrics, pagedata, review, tailnet
 
 INTERVAL = 30       # seconds between pushes; also keeps the page's "updated" time honest
 TIMEOUT = 8
@@ -21,16 +21,10 @@ REVIEW_EVENTS = 10
 KINDS = {"cold": "COLD CACHE", "miss": "CACHE MISS", "big": "TOO LARGE"}
 
 GUIDE = [
-    ("Keep going", "Same task, context small, cache warm. Nothing to do."),
-    ("/compact", "Same task, but the chat is large. Claude replaces the history with a summary, so you "
-                 "continue with a small context. Details can be lost, so add instructions such as "
-                 "/compact keep the decisions and the list of files. It reads the whole chat once, "
-                 "which is cheap while the cache is warm."),
-    ("/clear", "Wipes the context but stays in the same session. Cheaper than a big chat. Use when the next job does not "
-               "need the earlier conversation. CLAUDE.md and your settings still load."),
-    ("New chat", "Also starts with empty context, so for cost it is the same as /clear."),
-    ("Cache", "While the cache is warm, each message costs a fraction of full price. It stays warm for "
-              "about an hour after your last message and goes cold after that."),
+    ("/compact", "Same task, big chat. Claude swaps the history for a summary. Say what to keep."),
+    ("/clear or a new chat", "New task. Starts empty; CLAUDE.md and your settings still load."),
+    ("Warm", "For about an hour after your last message, re-reading the chat is cheap."),
+    ("Cold", "After that, the next message re-reads the whole chat at full price."),
 ]
 
 
@@ -41,6 +35,13 @@ def _gauge(g, now):
     return {"label": g.label, "pct": round(g.pct, 1), "official": g.official, "estimated": bool(g.estimated),
             "resets_at": g.resets_at, "reset_text": fmt.reset(g, now),
             "elapsed": None if elapsed is None else round(elapsed, 3), "pace": pace}
+
+
+def _ahead(shown, g, rate, now):
+    """Where it is heading: percent at the reset, and when it would reach 100% if that comes first."""
+    if shown:
+        at_reset, full_at = metrics.projection(g, rate, now)
+        shown.update(at_reset=None if at_reset is None else round(at_reset), full_at=full_at)
 
 
 def _outlook(g, rate, now):
@@ -104,8 +105,10 @@ def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, com
     if five:
         rate = state.five.ratio * dollars_hour if state.five.ratio is not None else five["pace"]
         five["outlook"] = _outlook(state.five, rate, now)
+        _ahead(five, state.five, rate, now)
     if week:
         week["outlook"] = _outlook(state.week, week["pace"], now)
+        _ahead(week, state.week, week["pace"], now)
 
     start = window if window else now - 5 * 3600
     block = metrics.totals([r for r in records if r.ts >= start])
@@ -127,7 +130,7 @@ def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, com
     data = review.analyze(records, titles, now, cfg, CHAT_RANGE)
     share = data.extra / data.total_cost if data.total_cost else 0
     events = [{
-        "label": KINDS[e.kind], "kind": e.kind, "headline": e.headline, "extra": round(e.extra, 2),
+        "label": KINDS[e.kind], "kind": e.kind, "title": e.title, "headline": e.headline, "extra": round(e.extra, 2),
         "points": None if ratio5 is None else advisor.points_text(e.extra * ratio5),
         "meta": f"{fmt.clock(e.ts)} · {e.title[:50]} · {e.project} · {e.model.replace('claude-', '')} · "
                 f"{fmt.count(e.context)}",
@@ -145,12 +148,26 @@ def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, com
                    "rows": [["Cold-cache resumes", f"{data.cold_count} · {fmt.money(data.cold_extra)}"],
                             ["Unexpected cache misses", f"{data.miss_count} · {fmt.money(data.miss_extra)}"],
                             [f"Messages above {fmt.count(cfg['compact_at'])}",
-                             f"{data.big_messages} · about {fmt.money(data.big_extra)} of re-reading"],
+                             f"{data.big_messages:,} · {fmt.money(data.big_extra)}"],
                             ["Served from a warm cache",
-                             "no data" if data.warm_share is None else f"{data.warm_share:.0%} of {data.messages}"]],
+                             "no data" if data.warm_share is None else f"{data.warm_share:.0%} of {data.messages:,}"]],
                    "events": events},
         "guide": GUIDE,
     }
+
+
+def view(state, engine, now=None, private=True):
+    """Everything the page shows. `private` adds what stays on this PC: the table of chats."""
+    now = now or time.time()
+    records = engine.records
+    shown = snapshot(state, records, engine.reader.titles, engine.cfg, now, starts=engine.reader.prompt_starts(),
+                     sizes=engine.sizes, compactions=engine.compactions)
+    window = state.five.resets_at - state.five.length if state.five.resets_at else now - 5 * 3600
+    shown.update(trends=engine.trends, tables=[t for t in engine.tables(now) if private or t["name"] != "Chats"],
+                 last_day=pagedata.last_day(engine.history, now), unpriced=state.unpriced,
+                 window_more=pagedata.window_rows(records, window, now), loading=state.loading,
+                 read_at=state.reading.fetched_at if state.reading else None)
+    return shown
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -195,9 +212,7 @@ class Mirror:
 
     def _send(self, state):
         try:
-            body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg,
-                                       starts=self.engine.reader.prompt_starts(), sizes=self.engine.sizes,
-                                       compactions=self.engine.compactions))
+            body = json.dumps(view(state, self.engine, private=False))
             why = tailnet.refusal(self.url, self.server)     # last thing before sending, so the answer is fresh
             if why:
                 return self._note(f"nothing sent: {why}")

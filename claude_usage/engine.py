@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import advisor, config, estimate, official, pricing, store
+from . import advisor, config, estimate, official, pagedata, pricing, store
 from .logs import LogReader
 
 SCAN_SECONDS = 2
@@ -16,6 +16,7 @@ STALE_AFTER = 1500      # grey out only after this long without an official read
 COOL_OFF = 900          # after a rate limit, check less often for this long
 COOL_OFF_INTERVAL = 180
 COMPUTE_BUSY, COMPUTE_IDLE = 5, 10    # seconds between recalculations while logs grow, and while nothing changes
+TABLE_SECONDS = 60
 SAVE_SECONDS = 300      # how often the daily totals are brought up to date
 
 
@@ -54,6 +55,8 @@ class Engine:
         self.compactions = []
         self.sizes = advisor.Sizes()
         self.unpriced = []
+        self.table_list, self.tables_at, self.tables_lock = [], 0.0, threading.Lock()
+        self.trends = None      # what the Trends screen shows, rebuilt after each save
         self.last_computed = 0.0
         self.grown = False
         self.last_saved = 0.0
@@ -183,6 +186,16 @@ class Engine:
                                       compactions=self.compactions)
         return state
 
+    def tables(self, now):
+        """The page's tables. They read every record, so a minute-old answer is good enough."""
+        with self.tables_lock:
+            if now - self.tables_at >= TABLE_SECONDS or now < self.tables_at or not self.table_list:
+                self.table_list, self.tables_at = pagedata.build_tables(self.records, self.reader.titles, now), now
+            return self.table_list
+
+    def build_page(self):
+        self.trends = pagedata.build_trends(self.store)
+
     def save_totals(self):
         """Bring the permanent hourly totals up to date. The first time, everything still in the logs is read."""
         try:
@@ -193,6 +206,7 @@ class Engine:
                 self.store.save(everything.snapshot(), everything.compacted(), now, full=True)
             else:
                 self.store.save(self.records, self.reader.compacted(), now, since=now - self.reader.history)
+            self.build_page()
         except Exception:
             logging.exception("could not save the daily totals")
         finally:

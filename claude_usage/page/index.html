@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Claude usage">
+<meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="icon.png">
+<title>Claude usage</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafaf8;--card:#fff;--fg:#191919;--mut:#62625f;--line:#e4e4e0;--acc:#257de0;--ink:#1a64b8;--old:#b9cde6;--track:#dfe9f5;--tint:#e9f1fb;--hero:#1c5fb4;--warn:#c98500;--bad:#d03b3b;--warnink:#8a5a00;--badink:#b3261e;--two:#1baf7a;--sel:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--fg:#efefef;--mut:#a6a6a6;--line:#303030;--acc:#338ced;--ink:#6cb0fa;--old:#3c4f66;--track:#26364a;--tint:#1c2a3b;--warn:#e0a01b;--bad:#e66767;--warnink:#e9b44c;--badink:#f08a8a;--two:#199e70;--sel:#46607f}}
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.4 "Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+h2{font-size:16px;font-weight:600}h2 small,.v small{font-size:15px;color:var(--mut);font-weight:400}
+.m{color:var(--mut);font-size:15px}
+main{max-width:1040px;margin:auto;padding:0 40px 48px}
+nav{display:flex;gap:28px;align-items:center;max-width:1040px;margin:auto;padding:22px 40px 0;position:sticky;top:0;background:var(--bg);z-index:3}
+nav button{color:var(--mut);padding:6px 0 8px;border-bottom:2px solid transparent}
+nav button[aria-current]{color:var(--fg);font-weight:600;border-color:var(--acc)}
+#when{margin-left:auto;font-size:14px;color:var(--mut)}
+#check{font-size:14px;color:var(--ink);padding:6px 0 8px}
+#note{max-width:960px;margin:14px auto 0;padding:10px 16px;border-radius:12px;background:var(--tint);font-size:15px}
+#note:empty{display:none}
+.big{font-weight:700;font-family:"Segoe UI Variable Display","Segoe UI",-apple-system,system-ui,sans-serif;line-height:1;letter-spacing:-.03em}
+.bar{height:14px;border-radius:7px;background:var(--track);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:7px;background:var(--acc);min-width:3px}
+.bar u{position:absolute;top:-4px;width:2px;height:22px;background:var(--fg)}
+.warn i{background:var(--warn)}.bad i{background:var(--bad)}
+.now{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:34px 64px;margin-top:26px}
+.now .n{font-size:88px;margin:8px 0 18px}.bar+.m{margin-top:12px}
+.now .five .n{font-size:68px;line-height:88px}.ring,.s0{display:none}
+.chats{grid-row:span 2}
+.wk{display:flex;gap:10px;align-items:flex-end;margin-top:12px}
+.wk div{flex:1;text-align:center;font-size:14px;color:var(--mut);min-width:0}
+.wk em{font-style:normal}.wk b{display:block;color:var(--fg);font-size:16px;font-weight:700;min-height:22px}
+.wk i{display:block;background:var(--old);border-radius:4px 4px 0 0;border-bottom:1px solid var(--line);margin:3px 0 5px}
+.wk .t i{background:var(--acc)}.wk .t{color:var(--fg);font-weight:600}.wk .s{display:none}
+.v{font-size:34px;margin:6px 0 8px}.v small{letter-spacing:0;margin-left:6px;font-family:"Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif}
+svg{display:block;width:100%;overflow:visible}svg text{font-size:13px;fill:var(--mut)}svg .mk{fill:var(--fg);font-weight:600}
+svg .ml{stroke:var(--fg);stroke-width:1;stroke-dasharray:3 3}svg .gr{stroke:var(--line)}
+.bn{fill:var(--acc)}.bo{fill:var(--old)}.hit{fill:transparent}.hit:hover+path,.hit:focus+path{opacity:.75}
+.ch{border-top:1px solid var(--line)}
+.ch>button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 0;min-height:52px}
+.ch .a{flex:1;min-width:0}.ch .a b{display:block;font-weight:600;line-height:1.3;overflow-wrap:anywhere}.ch .a span{color:var(--mut);font-size:14px}
+.ch strong{font-size:18px;white-space:nowrap}.pill{font-size:13px;font-weight:600;color:var(--ink);background:var(--tint);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.pill.w{color:var(--warnink);background:none;border:1px solid var(--warn)}
+h2+.list{margin-top:10px}.link{color:var(--ink);padding:12px 0;min-height:44px;font-size:15px}
+.open{padding:4px 0 20px}.open .bar{margin:26px 0 8px}.open .bar u span{position:absolute;bottom:22px;transform:translateX(-50%);font-size:12px;color:var(--mut);white-space:nowrap;text-decoration:none}
+.bar u{text-decoration:none}
+table{border-collapse:collapse;width:100%;font-size:15px}th{font-weight:400;color:var(--mut);font-size:14px;text-align:right;padding:6px 0 6px 14px;white-space:nowrap}
+td{text-align:right;padding:9px 0 9px 14px;border-top:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;padding-left:0}.wide{overflow-x:auto}.wide td:first-child{white-space:normal;min-width:150px;overflow-wrap:anywhere}
+tr.best td{font-weight:600;color:var(--ink)}
+details{margin-top:14px}summary{cursor:pointer;color:var(--ink);font-size:15px;padding:10px 0}
+.kv{display:flex;justify-content:space-between;gap:20px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.kv span:first-child{color:var(--mut)}.kv span:last-child{text-align:right}
+.kv+.bar{margin-bottom:12px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:28px 0 18px}
+.seg{display:inline-flex;background:var(--track);border-radius:10px;padding:3px}.seg button{padding:7px 14px;border-radius:8px;font-size:15px;min-height:38px}.seg [aria-pressed=true]{background:var(--sel);font-weight:600;box-shadow:0 1px 3px #0002}
+select,input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;font-size:16px;min-width:0;max-width:100%}
+input[type=search]{flex:1;min-width:180px}input[type=date]{appearance:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}.chips button{border:1px solid var(--line);border-radius:99px;padding:8px 15px;font-size:15px;min-height:40px;background:var(--card)}
+.chips [aria-pressed=true]{background:var(--hero);border-color:var(--hero);color:#fff;font-weight:600}
+.go{background:var(--hero);color:#fff;border-radius:10px;padding:8px 18px;min-height:44px;font-weight:600}
+.empty{padding:40px 0;color:var(--mut)}h3{font-size:15px;font-weight:600;margin:22px 0 4px}
+.tr .v{font-size:56px;margin:4px 0 14px}
+#tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--bg);font-size:14px;padding:6px 10px;border-radius:8px;z-index:9;white-space:nowrap}
+.card .week{background:var(--hero);color:#fff;border-radius:22px;padding:22px 26px 24px}.card .week .m{color:#fff}
+.card .week .bar{background:#ffffff40}.card .week .bar i{background:#fff}.card .week .bar u{background:#fff}
+@media(min-width:701px){.card .now{align-items:start}.card .five{padding-top:22px}}
+@media(max-width:700px){
+:root{--bg:#eef0f4;--line:#e2e4ea;--mut:#5d6068}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+nav{position:fixed;top:auto;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));padding:6px;gap:0;justify-content:space-between;background:var(--card);border-radius:99px;box-shadow:0 4px 18px #0004}
+nav button{padding:11px 15px;border:0;border-radius:99px;font-size:15px;font-weight:600;min-height:46px}nav button[aria-current]{background:var(--hero);color:#fff}
+#when,#check{display:none}#foot{display:block!important}
+main{padding:14px}#note{margin:14px 14px 0}
+.now{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:0}
+.now>section,.panel{background:var(--card);border-radius:20px;padding:16px 18px;min-width:0}
+.now .week,.now .work,.now .chats,.now .more{grid-column:1/-1}.now .chats{grid-row:auto;order:1}.now .more{order:2}.wk em{display:none}h2 .s0{display:inline}
+.now .week{background:var(--hero);color:#fff}.week .m{color:#fff}.week .bar{background:#ffffff40;height:12px}.week .bar i,.week .bar u{background:#fff}
+.now .n{font-size:76px;margin:10px 0 18px}
+.now .five .n,.five .bar{display:none}.five .m{text-align:center}
+.ring{display:grid;place-items:center;width:96px;height:96px;border-radius:50%;margin:12px auto 10px}.ring b{width:70px;height:70px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:23px}
+.wk{gap:3px;margin-top:14px}.wk b{font-size:12px;min-height:17px}.wk .l{display:none}.wk .s{display:block;font-size:12px}
+.v{font-size:36px}.tools{margin:4px 0 12px}.tools select{flex:1}.tr .v{font-size:48px}
+.chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -14px 12px;padding:2px 14px;scrollbar-width:none}.chips button{white-space:nowrap;min-height:44px}
+.seg button{min-height:42px}
+}
+@media(max-width:700px) and (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--line:#2b2f37;--mut:#a5a9b2}}
+</style></head>
+<body>
+<nav aria-label="Screens"><button data-t="now">Now</button><button data-t="chats">Chats</button><button data-t="trends">Trends</button><button data-t="tables">Tables</button><span id="when"></span><button id="check" hidden>Check now</button></nav>
+<div id="note" role="status"></div>
+<main id="main"><p class="empty">Loading…</p></main>
+<p id="foot" class="m" style="text-align:center;display:none"></p>
+<div id="tip" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), TABS = ["now", "chats", "trends", "tables"];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const count = n => n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n/1e3) + "K" : String(Math.round(n));
+const usd = n => n >= 10 ? "$" + Math.round(n).toLocaleString("en-US") : "$" + n.toFixed(2);
+const clean = s => String(s).replace(/\.0(?=[KMB]\b)/g, "");
+const small = p => p < .05 ? "under 0.1%" : p.toFixed(p < 10 ? 1 : 0) + "%";
+const DAY = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const hour = ts => {const d = new Date(ts*1e3), h = d.getHours(), m = d.getMinutes(); return `${h%12||12}${m ? ":" + String(m).padStart(2,"0") : ""} ${h < 12 ? "am" : "pm"}`};
+const near = ts => {const d = new Date(Math.round(ts/60)*6e4), same = d.toDateString() === new Date().toDateString(); return (same ? "" : DAY[d.getDay()] + ", ") + hour(d/1e3)};
+const span = s => {s = Math.max(0, s); return s < 5400 ? Math.max(1, Math.round(s/60)) + " min" : s < 172800 ? Math.round(s/3600) + " h" : Math.round(s/86400) + " days"};
+const local = iso => {const [y,m,d] = iso.split("-").map(Number); return new Date(y, m-1, d)};
+const short = d => `${MON[d.getMonth()]} ${d.getDate()}`;
+
+// The key arrives in the address on this PC only; it is kept for reloads and taken out of the address.
+const ui = {tab: "now", open: null, find: "", view: "list", metric: "work_per_point", by: "days", series: 0, table: 0};
+{ const h = location.hash.slice(1);
+  try {
+    if (h && !TABS.includes(h)) {sessionStorage.setItem("key", h); history.replaceState(null, "", "#now")}
+    else if (TABS.includes(h)) ui.tab = h;
+    ui.key = sessionStorage.getItem("key") || "";
+  } catch (e) {ui.key = h} }
+const headers = () => ui.key ? {"X-Key": ui.key} : {};
+let data = null, failed = "";
+
+const level = p => p >= 85 ? "bad" : p >= 60 ? "warn" : "";
+const pct = g => (g.estimated ? "≈" : "") + Math.round(g.pct) + "%";
+const bar = (p, mark, tone="") => `<div class="bar ${tone}"><i style="width:${Math.min(100, Math.max(0, p))}%"></i>${mark == null ? "" : `<u style="left:${Math.min(99.6, mark*100)}%"></u>`}</div>`;
+
+function pace(g) {
+  const at = g.resets_at ? near(g.resets_at) : "";
+  if (g.pct >= 100) return `Limit reached. Resets ${at}`;
+  if (g.full_at) return `<b>Full around ${near(g.full_at)}</b> at this pace. Resets ${at}`;
+  if (!at) return "Reset time not known yet";
+  return g.label === "Weekly" && g.at_reset != null ? `On pace for ${g.at_reset}% by ${at}` : `Resets ${at}`;
+}
+function weekBars() {
+  const days = (data.trends || {}).week_days || [], top = Math.max(1, ...days.map(d => d[1] || 0)), now = new Date().toDateString();
+  if (!days.length) return `<p class="m">Fills in as you work</p>`;
+  return `<div class="wk">` + days.map(([iso, v]) => {const d = local(iso), t = d.toDateString() === now, n = DAY[d.getDay()];
+    return `<div class="${t ? "t" : ""}"><b>${v == null ? "" : Math.round(v) + "<em>%</em>"}</b><i style="height:${v ? Math.max(3, v/top*62) : 0}px"></i><span class="l">${t ? "Today" : n.slice(0,3)}</span><span class="s">${n[0]}</span></div>`}).join("") + `</div>`;
+}
+
+const room = () => innerWidth <= 700 ? innerWidth - 64 : Math.min(1040, innerWidth - 17) - 80;     // width of a full chart
+// One bar chart. rows: [label for the tip, value or null, tick text]; marks: [index, text]
+function bars(rows, form, marks, h, w) {
+  const n = rows.length, s = w/n, top = marks.length ? 30 : 12, base = h - 24;
+  const max = Math.max(...rows.map(r => r[1] || 0)) || 1, r = Math.min(4, s*.3), last = rows.map(x => x[1] != null).lastIndexOf(true);
+  let o = `<svg viewBox="0 0 ${w} ${h}" role="group"><line class="gr" x1="0" x2="${w}" y1="${base}" y2="${base}"/>`, edge = -99;
+  rows.forEach(([name, v, tick], i) => {
+    const x = i*s + s*.16, b = s*.68, hh = v ? Math.max(r + 1, (base - top)*v/max) : 0, y = base - hh;
+    o += `<rect class="hit" x="${i*s}" y="${top}" width="${s}" height="${base - top}" data-tip="${esc(name)}: ${v == null ? "no data" : esc(form(v))}"/>`;
+    if (hh) o += `<path pointer-events="none" class="${i === last ? "bn" : "bo"}" d="M${x} ${base}V${y+r}q0-${r} ${r}-${r}h${b-2*r}q${r} 0 ${r} ${r}V${base}z"/>`;
+    if (tick) {const tx = Math.max(20, Math.min(w - 20, x + b/2)); if (tx - edge > 52) {o += `<text x="${tx}" y="${h-5}" text-anchor="middle">${esc(tick)}</text>`; edge = tx}}
+  });
+  let free = -1;
+  marks.forEach(([i, text]) => {const x = i*s, left = x > w*.55, len = text.length*7.2, from = left ? x - 7 - len : x + 7, row = from < free ? 1 : 0; free = Math.max(free, from + len + 8);
+    o += `<line class="ml" x1="${x}" x2="${x}" y1="4" y2="${base}"/><text class="mk" x="${left ? x-7 : x+7}" y="${13 + row*15}" text-anchor="${left ? "end" : "start"}">${esc(text)}</text>`});
+  return o + `</svg>`;
+}
+const col = name => data.trends.figures.indexOf(name);
+function rowsFor(metric, by, serie, limit) {
+  const t = data.trends, k = col(metric), src = serie[by], from = Math.max(0, src.length - limit), today = t.days.at(-1);
+  const names = by === "days" ? t.days.map(local) : t.weeks.map(w => new Date(w[0]*1e3));
+  const rows = src.slice(from).map((f, i) => {const d = names[from+i], end = from + i === src.length - 1;
+    return [by === "days" ? `${DAY[d.getDay()].slice(0,3)}, ${short(d)}` : `Week from ${short(d)}`, f[k], end ? (by === "days" ? "Today" : "This week") : (src.length - 1 - from - i) % Math.ceil((src.length - from)/5) === 0 ? short(d) : ""]});
+  const starts = by === "days" ? names.map(d => d/1e3) : t.weeks.map(w => w[0]), stop = by === "days" ? starts.at(-1) + 86400 : t.weeks.at(-1)?.[1];
+  const marks = t.marks.filter(m => m[1] >= starts[from] && m[1] < stop).map(m => [starts.filter(s => s <= m[1]).length - 1 - from, m[2]]);
+  return {rows, marks};
+}
+function work() {
+  const t = data.trends;
+  if (!t || !t.weeks.length) return `<p class="m">Fills in as you work</p>`;
+  const k = col("work_per_point"), w = t.series[0].weeks.map(f => f[k]), now = w.at(-1), before = w.at(-2), {rows, marks} = rowsFor("work_per_point", "days", t.series[0], 16);
+  return `<div class="v big">${now == null ? "–" : usd(now)}<small>this week${before == null ? "" : `, ${usd(before)} last week`}</small></div>` + bars(rows, usd, marks, 190, innerWidth <= 700 ? innerWidth - 64 : (room() - 64)*.5555);
+}
+
+const keyOf = c => c.title + "|" + c.project + "|" + c.model;
+const age = () => Math.max(0, Date.now()/1e3 - data.updated);
+function cost(c) {
+  const warm = c.ttl - c.idle - age() > 0, five = c.prompt_reqs ? (warm ? c.prompt_warm5 : c.prompt_cold5) : null;
+  return {warm, left: c.ttl - c.idle - age(), text: five != null ? small(five) : c.prompt_reqs ? usd(warm ? c.prompt_warm : c.prompt_cold) : (warm ? c.warm5 : c.cold5) || usd(warm ? c.warm : c.cold)};
+}
+function chat(c, i, full) {
+  const k = keyOf(c), open = full && ui.open === k, now = cost(c), best = c.options.find(o => o.best && o.name !== "Continue");
+  const act = best ? best.name.slice(1) : c.kind === "cap" ? "compact" : "", soon = now.warm && now.left < 600 && c.kind !== "ok";
+  const state = now.warm ? `warm ${span(now.left)}` : "cold";
+  return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${open}"><span class="a"><b>${esc(c.title)}</b><span>${esc(c.project)} · ${count(c.context)}${full ? " · " + state : ""}</span></span>${act ? `<span class="pill">${act[0].toUpperCase() + act.slice(1)}</span>` : soon ? `<span class="pill w">Cooling</span>` : ""}<strong>${now.text}</strong></button>${open ? opened(c, now) : ""}</div>`;
+}
+function opened(c, now) {
+  const at = v => v/c.window, rows = [["Model", c.model], ["Next message, warm / cold", `${usd(c.warm)} / ${usd(c.cold)}`]];
+  if (c.warmw) rows.push(["Of the week, warm / cold", `${c.warmw} / ${c.coldw}`]);
+  if (c.prompt_tokens) rows.push(["Tokens per prompt", c.prompt_tokens]);
+  if (c.prompt_reqs) rows.push(["Steps per prompt", c.prompt_reqs]);
+  if (c.prompt_heavy5) rows.push(["Heavy prompt (1 in 5)", now.warm ? c.prompt_heavy5 : c.prompt_heavy5_cold]);
+  if (c.share != null) rows.push(["Share of this 5-hour window", Math.round(c.share*100) + "%"]);
+  if (c.win_requests) rows.push(["This window, cost / steps", `${usd(c.win_cost)} / ${c.win_requests}`]);
+  if (c.compacted_ago != null) rows.push(["Last compacted", span(c.compacted_ago + age()) + " ago"]);
+  const words = {"Continue": "Keep going", "/compact": "/compact", "/clear": "/clear"}, lone = c.options.length < 2;
+  return `<div class="open"><div class="bar ${c.context >= data.compact_at ? "bad" : c.context >= data.watch_at ? "warn" : ""}"><i style="width:${Math.min(100, at(c.context)*100)}%"></i><u style="left:${at(data.watch_at)*100}%"><span>${count(data.watch_at)}</span></u><u style="left:${at(data.compact_at)*100}%"><span>${count(data.compact_at)} compact</span></u></div>
+<p class="m">Each step re-reads all ${count(c.context)}, ${now.warm ? "cheaply while warm" : "at full price the first time"}</p>
+${lone ? `<p style="margin-top:10px"><b>Keep going.</b> <span class="m">Small enough that a fresh start saves nothing.</span></p>` : `<table style="margin-top:12px"><tr><th></th><th>Next prompt</th><th>Saves per prompt</th></tr>${c.options.map(o => `<tr class="${o.best ? "best" : ""}"><td>${words[o.name] || esc(o.name)}</td><td>${esc(o.cost)}</td><td>${esc(o.save) || "–"}</td></tr>`).join("")}</table>`}
+<details data-keep="more"><summary>More</summary>${rows.map(r => `<div class="kv"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</details></div>`;
+}
+const HEAD = `Chats <small>next prompt, share of 5 hours</small>`;
+
+const screens = {
+  now() {
+    const f = data.five, w = data.week, x = data.extra || {};
+    const more = (x.scoped || []).map(l => `<div class="kv"><span>${esc(l.label)}</span><span>${Math.round(l.pct)}%</span></div>${bar(l.pct, null, level(l.pct))}`).join("") +
+      ((x.breakdown || []).length ? `<h3>Week by where you used it</h3>` + x.breakdown.map(b => `<div class="kv"><span>${esc(b.name)}</span><span>${Math.round(b.pct)}%</span></div>`).join("") : "") +
+      (x.credits ? `<div class="kv"><span>Extra usage credits</span><span>${esc(x.credits)}</span></div>` : "") +
+      `<h3>These 5 hours, on the PC</h3>` + (data.window_more || data.window_stats || []).map(r => `<div class="kv"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("");
+    return `<div class="now"><section class="week"><h2>Week used</h2>${w ? `<div class="n big">${pct(w)}</div>${bar(w.pct, w.elapsed, level(w.pct))}<p class="m">${pace(w)}</p>` : `<p class="m">No reading yet</p>`}</section>
+<section class="five"><h2>5 hours used</h2>${f ? `<div class="n big">${pct(f)}</div><div class="ring" style="background:conic-gradient(var(--${level(f.pct) || "acc"}) ${f.pct}%,var(--track) 0)"><b>${pct(f)}</b></div>${bar(f.pct, f.elapsed, level(f.pct))}<p class="m">${pace(f)}</p>` : `<p class="m">No reading yet</p>`}</section>
+<section class="days"><h2>Week, by day <small class="s0">%</small></h2>${weekBars()}</section>
+<section class="chats"><h2>${HEAD}</h2><div class="list">${data.chats.slice(0, 5).map((c, i) => chat(c, i)).join("") || `<p class="m">No chats in the last 7 days</p>`}</div></section>
+<section class="work"><h2>Work per 1% of the week</h2>${work()}</section>
+<section class="more" style="grid-column:1/-1"><details data-keep="now" style="margin:0"><summary>More</summary>${more}</details></section></div>`;
+  },
+  chats() {
+    const r = data.review, term = ui.find.trim().toLowerCase();
+    const list = data.chats.filter(c => !term || (c.title + " " + c.project).toLowerCase().includes(term));
+    const top = `<div class="tools"><div class="seg">${[["list", "Chats"], ["review", "Costly moments"]].map(([k, n]) => `<button data-view="${k}" aria-pressed="${ui.view === k}">${n}</button>`).join("")}</div>${ui.view === "list" ? `<input id="find" type="search" placeholder="Find a chat or project" aria-label="Find a chat or project" value="${esc(ui.find)}">` : ""}</div>`;
+    if (ui.view === "list") return top + `<section class="panel"><h2>${HEAD}</h2><div class="list">${list.map((c, i) => chat(c, i, true)).join("") || `<p class="empty">Nothing found</p>`}</div>
+<details data-keep="guide"><summary>What the words mean</summary>${data.guide.map(g => `<div class="kv"><span style="white-space:nowrap">${esc(g[0])}</span><span>${esc(g[1])}</span></div>`).join("")}</details></section>`;
+    return top + `<section class="panel tr"><h2>Extra cost, last 7 days</h2><div class="v big">${esc(r.extra)}<small>${Math.round(r.share*100)}% of ${esc(r.total)}</small></div>
+${r.rows.map(x => `<div class="kv"><span>${esc(clean(x[0]))}</span><span>${esc(x[1])}</span></div>`).join("")}
+<h3 style="margin-top:30px">Biggest</h3>${r.events.map((e, i) => {const k = "r" + i + e.headline; return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${ui.open === k}"><span class="a"><b>${esc(e.title)}</b><span>${esc(clean(e.headline))}${e.points ? " · " + esc(e.points) + " of 5 hours" : ""}</span></span><strong>+${usd(e.extra)}</strong></button>${ui.open === k ? `<div class="open"><p>${esc(clean(e.tip))}</p><p class="m" style="margin-top:8px">${esc(clean(e.meta))}</p></div>` : ""}</div>`}).join("") || `<p class="empty">Nothing costly</p>`}
+<details data-keep="how"><summary>How this is counted</summary><div class="kv"><span>Extra</span><span>List price beyond the same messages with a warm cache</span></div><div class="kv"><span>Not known</span><span>Whether coming back was worth it to you</span></div></details></section>`;
+  },
+  trends() {
+    const t = data.trends;
+    if (!t || !t.days.length) return `<p class="empty">Fills in a few minutes after the start</p>`;
+    const serie = t.series[ui.series] || t.series[0], whole = serie.kind === "all";
+    const list = METRICS.filter(m => whole || !m.whole).filter(m => serie.kind !== "model" || !m.packed), m = list.find(x => x.id === ui.metric) || list.find(x => x.id === "cost");
+    const hourly = m.id === "last_day", {rows, marks} = hourly ? {rows: [], marks: []} : rowsFor(m.id, ui.by, serie, ui.by === "days" ? (innerWidth <= 700 ? 21 : 42) : 17);
+    const last = rows.length ? rows.at(-1)[1] : null, prev = rows.length > 1 ? rows.at(-2)[1] : null, unit = ui.by === "days" ? ["today so far", "yesterday"] : ["this week so far", "last week"];
+    const names = {project: "Project", model: "Model"};
+    return `<div class="tools"><div class="seg">${[["days", "Days"], ["weeks", "Weeks"]].map(([k, n]) => `<button data-by="${k}" aria-pressed="${ui.by === k}">${n}</button>`).join("")}</div>
+<select id="serie" aria-label="Show">${t.series.map((s, i) => `<option value="${i}" ${s === serie ? "selected" : ""}>${s.kind === "all" ? "Everything" : `${names[s.kind]}: ${esc(s.name.replace("claude-", ""))}`}</option>`).join("")}</select></div>
+<div class="chips">${list.map(x => `<button data-metric="${x.id}" aria-pressed="${x === m}">${x.name}</button>`).join("")}</div>
+<section class="panel tr"><h2>${m.name} <small>${m.says}</small></h2>${hourly ? lines() : `<div class="v big">${last == null ? "–" : m.form(last)}<small>${unit[0]}${prev == null ? "" : `, ${m.form(prev)} ${unit[1]}`}</small></div>${bars(rows, m.form, marks, innerWidth <= 700 ? 230 : 330, room())}`}
+${hourly ? "" : `<details data-keep="marks"><summary>Marks and figures</summary>${t.marks.map(k => `<div class="kv"><span>${short(new Date(k[1]*1e3))}, ${new Date(k[1]*1e3).getFullYear()}</span><span>${esc(k[2])}${data.here ? ` <button class="link" style="padding:0 0 0 12px;min-height:0" data-unmark="${k[0]}" aria-label="Remove ${esc(k[2])}">Remove</button>` : ""}</span></div>`).join("")}
+${data.here ? `<form id="mark" class="tools" style="margin:14px 0 24px"><input type="date" id="markday" aria-label="Day" value="${t.days.at(-1)}" required><input id="marktext" aria-label="What changed" placeholder="What changed" maxlength="40" required><button class="go">Add mark</button></form>` : ""}
+<table><tr><th>${ui.by === "days" ? "Day" : "Week"}</th><th>${m.name}</th></tr>${rows.slice().reverse().map(r => `<tr><td>${r[0]}</td><td>${r[1] == null ? "" : m.form(r[1])}</td></tr>`).join("")}</table></details>`}</section>`;
+  },
+  tables() {
+    const list = data.tables || [], t = list[ui.table] || list[0];
+    if (!t) return `<p class="empty">No data yet</p>`;
+    return `<div class="tools"><div class="seg">${list.map((x, i) => `<button data-table="${i}" aria-pressed="${x === t}">${esc(x.name)}</button>`).join("")}</div>${data.here ? `<button class="link" id="csv" style="margin-left:auto">Export CSV</button>` : ""}</div>
+<section class="panel"><p class="m">${t.note ? esc(t.note) + ". " : ""}List prices, not a charge</p><div class="wide"><table><tr>${t.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${t.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div></section>`;
+  }
+};
+const whole = n => Math.round(n).toLocaleString("en-US");
+const METRICS = [
+  {id: "used", name: "Week used", says: "percent of the week's limit", form: v => Math.round(v) + "%", whole: 1},
+  {id: "work_per_point", name: "Work per 1%", says: "list price per 1% of the week", form: usd, whole: 1},
+  {id: "cost", name: "Cost", says: "at list price", form: usd},
+  {id: "cost_per_step", name: "Cost per step", says: "at list price", form: v => "$" + v.toFixed(2)},
+  {id: "output_per_step", name: "Output per step", says: "tokens", form: whole},
+  {id: "tools_per_step", name: "Tools per step", says: "tool calls", form: v => v.toFixed(1)},
+  {id: "chat_size", name: "Chat size", says: "average tokens re-read", form: count},
+  {id: "compactions", name: "Compactions", says: "how many", form: whole, packed: 1},
+  {id: "size_before", name: "Size before compacting", says: "middle value, tokens", form: count, packed: 1},
+  {id: "test_share", name: "Test steps", says: "share of steps, a guess from the commands", form: v => (v*100).toFixed(v < .1 ? 1 : 0) + "%"},
+  {id: "last_day", name: "Last 24 hours", says: "official readings", whole: 1}
+];
+function lines() {
+  const p = data.last_day || [], w = room(), h = innerWidth <= 700 ? 230 : 330, base = h - 24, to = Date.now()/1e3, x = t => (t - to + 86400)/86400*(w - 44) + 40, y = v => base - (base - 16)*Math.min(100, v)/100;
+  if (!p.length) return `<p class="empty">No readings yet</p>`;
+  const path = i => {let s = "", from = null; p.forEach(r => {if (r[i] == null) return from = null; s += `${from == null || r[0] - from > 2700 ? "M" : "L"}${x(r[0]).toFixed(1)} ${y(r[i]).toFixed(1)}`; from = r[0]}); return s};
+  const end = p.at(-1);
+  return `<p class="m" style="margin:10px 0"><span style="color:var(--acc)">●</span> 5 hours ${end[1] == null ? "" : Math.round(end[1]) + "%"} &nbsp; <span style="color:var(--two)">●</span> Week ${end[2] == null ? "" : Math.round(end[2]) + "%"}</p><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Both limits over the last 24 hours">${[0, 50, 100].map(v => `<line class="gr" x1="40" x2="${w-4}" y1="${y(v)}" y2="${y(v)}"/><text x="32" y="${y(v)+4}" text-anchor="end">${v}%</text>`).join("")}<path d="${path(1)}" fill="none" stroke="var(--acc)" stroke-width="2"/><path d="${path(2)}" fill="none" stroke="var(--two)" stroke-width="2"/>${[86400, 43200, 0].map(a => `<text x="${x(to - a)}" y="${h-5}" text-anchor="${a === 86400 ? "start" : a ? "middle" : "end"}">${a ? hour(to - a) : "now"}</text>`).join("")}</svg>`;
+}
+
+function draw() {
+  document.querySelectorAll("nav [data-t]").forEach(b => b.dataset.t === ui.tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  if (!data) return;
+  const main = $("main"), held = document.activeElement, id = held && main.contains(held) ? held.id : "", at = id && held.selectionStart, y = scrollY;
+  const kept = [...main.querySelectorAll("details[open]")].map(d => d.dataset.keep), chips = main.querySelector(".chips")?.scrollLeft;
+  const typed = Object.fromEntries(["markday", "marktext"].filter(i => $(i)).map(i => [i, $(i).value]));
+  main.innerHTML = screens[ui.tab]();
+  kept.forEach(k => {const d = main.querySelector(`details[data-keep="${k}"]`); if (d) d.open = true});
+  Object.entries(typed).forEach(([i, v]) => {if ($(i)) $(i).value = v});
+  if (chips && main.querySelector(".chips")) main.querySelector(".chips").scrollLeft = chips;
+  if (id && $(id)) {$(id).focus(); try {$(id).setSelectionRange(at, at)} catch (e) {}}
+  scrollTo(0, y); status();
+}
+// Another title when this window is no use any more, so a click on the icon opens a fresh one.
+function lost(text) {failed = text; document.title = "Claude usage (closed)"; data ? status() : $("main").innerHTML = `<p class="empty">${text}</p>`}
+function status() {
+  if (!data) return;
+  const old = age(), when = data.read_at || data.updated, says = [];
+  $("when").textContent = $("foot").textContent = `Updated ${hour(when)}`;
+  $("check").hidden = !data.here;
+  if (failed) says.push(failed);
+  else if (!data.here && old > 150) says.push(`The PC last reported ${span(old)} ago. It may be asleep.`);
+  if (data.stale && !data.loading) says.push(`Last official reading ${data.read_at ? span(Date.now()/1e3 - data.read_at) + " ago" : "missing"}${data.error ? ": " + data.error : ""}`);
+  if ((data.unpriced || []).length) says.push(`No price yet for ${data.unpriced.join(", ")}: costs leave it out`);
+  $("note").textContent = says.join(" · ");
+}
+async function load() {
+  try {
+    const r = await fetch("snapshot.json", {cache: "no-store", headers: headers()});
+    if (r.status === 403) return lost("The app was restarted. Close this window and click its icon again.");
+    if (!r.ok) throw 0;
+    data = await r.json(); failed = ""; document.title = "Claude usage"; draw();
+  } catch (e) {
+    lost(location.hostname === "127.0.0.1" ? "The app isn't running. Start it, then click its icon." : "Can't reach the server.");
+  }
+}
+async function send(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {...headers(), "Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+    if (!r.ok) throw 0;
+    await load(); return true;
+  } catch (e) {$("note").textContent = "That didn't work. Nothing was changed."; return false}
+}
+function go(tab, push = true) {ui.tab = tab; ui.open = null; if (push) history.pushState(null, "", "#" + tab); draw(); scrollTo(0, 0)}
+addEventListener("popstate", () => {const h = location.hash.slice(1); go(TABS.includes(h) ? h : "now", false)});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.t) return go(d.t);
+  if (d.chat != null) {
+    if (ui.tab === "now") {go("chats"); ui.view = "list"; ui.find = ""; ui.open = d.chat; draw(); return document.querySelector(`[data-chat="${CSS.escape(d.chat)}"]`)?.scrollIntoView({block: "center"})}
+    ui.open = ui.open === d.chat ? null : d.chat; const y = b.getBoundingClientRect().top; draw();
+    const again = document.querySelector(`[data-chat="${CSS.escape(d.chat)}"]`); if (again) {scrollBy(0, again.getBoundingClientRect().top - y); again.focus({preventScroll: true})} return;
+  }
+  if (d.view) {ui.view = d.view; ui.open = null; return draw()}
+  if (d.by) {ui.by = d.by; return draw()}
+  if (d.metric) {ui.metric = d.metric; return draw()}
+  if (d.table) {ui.table = +d.table; return draw()}
+  if (d.unmark) {b.textContent = "Removing…"; b.disabled = true; return send("unmark", {id: +d.unmark})}
+  if (b.id === "check") {b.textContent = "Checking…"; b.disabled = true; await send("check"); setTimeout(async () => {await load(); b.textContent = "Check now"; b.disabled = false}, 3000)}
+  if (b.id === "csv") {
+    b.textContent = "Preparing…";
+    try {const r = await fetch("export.csv", {headers: headers()}); if (!r.ok) throw 0; const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "claude-usage.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); b.textContent = "Exported"}
+    catch (x) {b.textContent = "Export failed"}
+  }
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "mark") return; e.preventDefault();
+  const b = e.target.querySelector(".go"), text = $("marktext").value; b.textContent = "Adding…"; b.disabled = true;
+  const when = $("markday").value; $("marktext").value = "";
+  if (!await send("mark", {when, text})) {$("marktext").value = text; b.textContent = "Add mark"; b.disabled = false}
+});
+document.addEventListener("input", e => {if (e.target.id === "find") {ui.find = e.target.value; draw()}});
+document.addEventListener("change", e => {if (e.target.id === "serie") {ui.series = +e.target.value; draw()}});
+function tip(e) {
+  const t = e.target.closest?.("[data-tip]"), box = $("tip"); box.hidden = !t; if (!t) return;
+  box.textContent = t.dataset.tip; box.style.left = Math.max(6, Math.min(innerWidth - box.offsetWidth - 6, e.clientX - box.offsetWidth/2)) + "px"; box.style.top = Math.max(6, e.clientY - 44) + "px";
+}
+document.addEventListener("pointermove", tip); document.addEventListener("pointerdown", tip); addEventListener("scroll", () => $("tip").hidden = true, {passive: true});
+let settle, was = innerWidth; addEventListener("resize", () => {if (was === innerWidth) return; was = innerWidth; clearTimeout(settle); settle = setTimeout(draw, 80)});
+const local1 = location.hostname === "127.0.0.1";
+draw(); load(); setInterval(() => {if (!document.hidden) load()}, local1 ? 5000 : 15000); document.addEventListener("visibilitychange", () => {if (!document.hidden) load()});
+</script></body></html>

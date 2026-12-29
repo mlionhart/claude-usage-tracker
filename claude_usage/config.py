@@ -38,7 +38,6 @@ DEFAULTS = {
     "alert_thresholds": [75, 90, 100],
     "history_days": 30,          # how far back local logs are read
     "context_alerts": True,
-    "dashboard_zoom": 1.15,      # text size in the dashboard (Ctrl + scroll changes it)
     "compact_at": 400_000,       # context size where the advisor says to compact or clear
     "watch_at": 150_000,         # context size where it starts to say "getting large"
     "cache_ttl_seconds": 3600,   # used until a chat's own cache writes show the real one

@@ -4,6 +4,8 @@ On a subscription these are not what you pay. They give an "API equivalent"
 cost, and serve as the weighting for estimates between official readings.
 """
 
+import functools
+
 # model prefix: (input, output, cache read). Cache writes are 1.25x input for
 # the 5-minute cache and 2x input for the 1-hour cache.
 PRICES = {
@@ -35,12 +37,17 @@ FAST_MULTIPLIER = 2
 def rates(model, prompt_tokens=0):
     """Return ((input, output, cache_read), known) for a model id. An unknown model has no price
     (zeros, and known is False): a guess from its family would look like a fact."""
+    return _rates(model, prompt_tokens > 100_000)
+
+
+@functools.lru_cache(maxsize=256)
+def _rates(model, long):
     for name in sorted(PRICES, key=len, reverse=True):
         # Allow dated ids (claude-haiku-4-5-20251001) but not newer minor
         # versions (claude-opus-5-9 must not be priced as claude-opus-5).
         rest = model[len(name):]
         if model.startswith(name) and (not rest or (rest[0] in "-@[" and (rest[0] == "[" or len(rest) > 8))):
-            if name == "claude-haiku-5-5" and prompt_tokens > 100_000:
+            if name == "claude-haiku-5-5" and long:
                 return HAIKU_55_LONG, True
             return PRICES[name], True
     return (0, 0, 0), False

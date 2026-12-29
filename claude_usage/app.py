@@ -5,13 +5,12 @@ import queue
 import subprocess
 import sys
 import time
-import tkinter as tk
 import winreg
 from pathlib import Path
 
 from . import advisor, config, fmt, icons, mirror, tray
-from .dashboard import Dashboard
 from .engine import Engine
+from .window import Window
 
 FIVE, WEEK = 1, 2
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -122,13 +121,10 @@ class App:
         self.events = queue.Queue()
         self.alerts = Alerts(self.cfg["alert_thresholds"])
         self.context_alerts = ContextAlerts()
-        self.root = tk.Tk()
-        self.root.withdraw()
-        self.tray = tray.Tray([WEEK, FIVE], lambda: self.events.put("toggle"), self.menu)
+        self.tray = tray.Tray([WEEK, FIVE], lambda: self.events.put("show"), self.menu)
         self.engine = Engine(self.cfg, self.publish)
         self.mirror = mirror.Mirror(self.cfg, self.engine)
-        scale = self.root.winfo_fpixels("1i") / 96
-        self.dashboard = Dashboard(self.root, self.engine, scale)
+        self.window = Window(self.engine)
         self.drawn = {}
 
     # Runs on the engine thread. Shell_NotifyIcon is safe to call from there.
@@ -161,7 +157,7 @@ class App:
     def menu(self):
         startup = starts_with_windows()
         return [
-            ("Open dashboard", lambda: self.events.put("show"), False),
+            ("Open", lambda: self.events.put("show"), False),
             ("Refresh now", self.engine.refresh_now, False),
             None,
             ("Estimate between checks", lambda: self.toggle_setting("estimates"), self.cfg["estimates"]),
@@ -172,34 +168,21 @@ class App:
             ("Quit", lambda: self.events.put("quit"), False),
         ]
 
-    def poll(self):
-        try:
-            while True:
-                event = self.events.get_nowait()
-                if event == "quit":
-                    self.root.quit()
-                    return
-                getattr(self.dashboard, event)()
-        except queue.Empty:
-            pass
-        try:
-            self.dashboard.refresh()
-        except Exception:
-            logging.exception("dashboard refresh failed")
-        visible = self.dashboard.window and self.dashboard.window.state() == "normal"
-        self.root.after(500 if visible else 250, self.poll)
-
-    def run(self, open_dashboard=False):
+    def run(self, open_window=False):
         self.tray.start()
         self.publish(self.engine.state)
         self.engine.start()
-        if open_dashboard:
+        if open_window:
             self.events.put("show")
-        self.root.after(100, self.poll)
         try:
-            self.root.mainloop()
+            while self.events.get() != "quit":
+                try:
+                    self.window.show()
+                except Exception:
+                    logging.exception("the window did not open")
         finally:
             self.engine.stop()
+            self.window.stop()
             self.tray.stop()
 
 

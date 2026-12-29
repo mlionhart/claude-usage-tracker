@@ -159,6 +159,7 @@ def points_text(points):
 CLEAR_TO = 10_000       # assumed size of a fresh chat (system prompt and tools), until there are enough to measure
 COMPACT_TO = 20_000     # assumed size of a chat after /compact (the summary), likewise
 MEASURE_DAYS, MEASURE_MIN = 14, 5
+WORTH = 0.2             # suggest /compact or /clear only when it cuts this share of a prompt: details get lost
 
 
 @dataclass
@@ -236,7 +237,7 @@ def options(a):
     # /clear throws the conversation away, so it is only starred for a chat that has gone idle.
     pool = [r for r in rows if r[0] != "/clear" or a.idle > RECENT]
     top = max(pool, key=lambda r: r[2])
-    best = top[0] if top[2] >= 0.10 else "Continue"
+    best = top[0] if top[2] >= max(0.10, WORTH * now) else "Continue"
     return [{"name": n_, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n_ == best}
             for n_, c, v, note in rows]
 
