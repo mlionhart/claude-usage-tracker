@@ -7,6 +7,7 @@ Anthropic guidance.
 """
 
 import bisect
+import statistics
 from dataclasses import dataclass
 
 from . import fmt, pricing
@@ -47,6 +48,9 @@ class Advice:
     window_share: float | None = None
     ratio5: float | None = None       # 5-hour percentage points per dollar, learned from readings
     ratio_week: float | None = None
+    compact_to: int = 0               # size this chat would have after /compact
+    clear_to: int = 0                 # size of a new chat
+    fresh_cold: float = 1.0           # share of a new chat's start that is not in the cache yet
 
     def points5(self, dollars):
         return None if self.ratio5 is None else dollars * self.ratio5
@@ -152,8 +156,52 @@ def points_text(points):
     return "under 0.1%" if points < 0.05 else f"{points:.1f}%" if points < 10 else f"{points:.0f}%"
 
 
-CLEAR_TO = 10_000       # assumed size of a fresh chat (system prompt and tools)
-COMPACT_TO = 20_000     # assumed size of a chat after /compact (the summary)
+CLEAR_TO = 10_000       # assumed size of a fresh chat (system prompt and tools), until there are enough to measure
+COMPACT_TO = 20_000     # assumed size of a chat after /compact (the summary), likewise
+MEASURE_DAYS, MEASURE_MIN = 14, 5
+
+
+@dataclass
+class Sizes:
+    compact_to: int = COMPACT_TO
+    clear_to: int = CLEAR_TO
+    fresh_cold: float = 1.0
+
+
+def measure_sizes(records, compactions, now):
+    """How big your chats really are right after a compaction and at their start: the middle value of the last
+    two weeks. `records` is time-sorted. Tools, plugins and memory files make both far bigger than one would guess."""
+    since = now - MEASURE_DAYS * 86400
+    chats = {}
+    for r in records:
+        if not r.subagent:
+            chats.setdefault(r.session, []).append(r)
+    after, fresh, cold = [], [], []
+    for items in chats.values():
+        first = items[0]
+        if first.ts >= since and first.context:
+            fresh.append(first.context)
+            cold.append(1 - first.cache_read / first.context)
+    for c in compactions:
+        items = chats.get(c.session)
+        if c.ts < since or not items:
+            continue
+        at = bisect.bisect_right(items, c.ts, key=lambda r: r.ts)
+        if 0 < at < len(items):
+            after.append(items[at].context)
+    sizes = Sizes()
+    if len(after) >= MEASURE_MIN:
+        sizes.compact_to = int(statistics.median(after))
+    if len(fresh) >= MEASURE_MIN:
+        sizes.clear_to, sizes.fresh_cold = int(statistics.median(fresh)), statistics.median(cold)
+    return sizes
+
+
+def fresh_cost(a):
+    """Dollars to send the first message of a new chat."""
+    per_token = a.warm_cost / a.context if a.context else 0
+    cold_token = a.cold_cost / a.context if a.context else 0
+    return a.clear_to * (per_token * (1 - a.fresh_cold) + cold_token * a.fresh_cold)
 
 
 def money(a, dollars):
@@ -163,9 +211,10 @@ def money(a, dollars):
 
 def options(a):
     """Choices for this chat as dicts: name, cost and saving (dollars and text), best. Per prompt when
-    known, else per message. Estimates from assumed sizes."""
+    known, else per message. Estimates from the sizes in `Sizes`."""
     now = next_prompt(a)
-    if a.context < COMPACT_TO * 2:
+    compact, clear = a.context > a.compact_to * 1.2, a.context > a.clear_to * 1.2
+    if not compact and not clear:
         return [{"name": "Continue", "cost": money(a, now), "save": "", "note": "", "best": True}]
     unit = "prompt" if a.prompt_cost is not None else "message"
     n = a.prompt_requests if a.prompt_cost is not None else 1
@@ -175,16 +224,17 @@ def options(a):
     def per(tokens):
         return other + n * a.warm_cost * tokens / a.context
 
-    later = per(COMPACT_TO)
-    fresh = per(CLEAR_TO) + (a.cold_cost - a.warm_cost) * CLEAR_TO / a.context
+    later = per(a.compact_to)
+    fresh = per(a.clear_to) + fresh_cost(a) - a.warm_cost * a.clear_to / a.context
     rows = [
         ("Continue", now, 0.0, f"Each {unit} after costs about {money(a, steady)}."),
         ("/compact", now, steady - later,
          f"Costs the same as a {unit} now, then about {money(a, later)} per {unit}. Saving is per {unit} after."),
         ("/clear", fresh, now - fresh, f"Starts empty, so the context is lost. Saving is on the next {unit}."),
     ]
+    rows = [r for r in rows if r[0] == "Continue" or (compact if r[0] == "/compact" else clear)]
     # /clear throws the conversation away, so it is only starred for a chat that has gone idle.
-    pool = rows if a.idle > RECENT else rows[:2]
+    pool = [r for r in rows if r[0] != "/clear" or a.idle > RECENT]
     top = max(pool, key=lambda r: r[2])
     best = top[0] if top[2] >= 0.10 else "Continue"
     return [{"name": n_, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n_ == best}
@@ -221,7 +271,7 @@ def judge(a, cap, watch):
         a.kind, a.level = "idle", OK
         a.headline = f"Idle for {fmt.duration(a.idle)}"
         a.detail = (f"The cache is cold, so resuming this chat re-reads {size} at about {cold}. "
-                    "Starting fresh costs nothing.") if a.cold_cost >= MIN_COLD_COST else \
+                    f"A new chat starts at about {price(fresh_cost(a))}.") if a.cold_cost >= MIN_COLD_COST else \
             "Small chat, cheap to resume."
         a.command = "Finished? New chat or /clear. Need it? Resume" if a.cold_cost >= MIN_COLD_COST \
             else "Fine to resume"
@@ -236,7 +286,7 @@ def judge(a, cap, watch):
         a.kind, a.level = "cold", ACT
         a.headline = "Cache is cold"
         a.detail = (f"Your next message re-reads {size} at full price: about {cold} instead of {fresh}. "
-                    "Next task unrelated: /clear (free). Same task: just continue "
+                    f"Next task unrelated: /clear (about {price(fresh_cost(a))}). Same task: just continue "
                     "(that message re-warms it), or /compact first to shrink it.")
         a.command = "/clear or continue"
     elif 0 < a.cache_left < warn_at and a.cold_cost >= MIN_COLD_COST:
@@ -262,7 +312,8 @@ def judge(a, cap, watch):
     return a
 
 
-def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=None, ratio_week=None, starts=None):
+def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=None, ratio_week=None, starts=None,
+           sizes=None, compactions=()):
     """Advice for each chat active in the last day, most recent first. `records` is time-sorted."""
     by = {}
     for record in reversed(records):
@@ -270,6 +321,10 @@ def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=N
             break
         if not record.subagent:
             by.setdefault(record.session, []).append(record)
+    sizes = sizes or Sizes()
+    resets = {}
+    for c in compactions:
+        resets[c.session] = max(c.ts, resets.get(c.session, 0))
     window_total = sum(r.cost for r in records if window_start and r.ts >= window_start)
     result = []
     for session, reverse in by.items():
@@ -283,8 +338,9 @@ def assess(records, titles, now, cfg, window_start=None, max_age=86400, ratio5=N
             model=latest.model, last_ts=latest.ts, context=latest.context,
             window=pricing.context_window(latest.model), idle=idle, ttl=ttl,
             cache_left=ttl - idle, warm_cost=warm, cold_cost=cold, growth=growth(items),
-            last_reset=last_reset(items), kind="", level=OK, headline="", detail="", command="",
-            ratio5=ratio5, ratio_week=ratio_week)
+            last_reset=resets.get(session) or last_reset(items), kind="", level=OK, headline="", detail="", command="",
+            ratio5=ratio5, ratio_week=ratio_week,
+            compact_to=sizes.compact_to, clear_to=sizes.clear_to, fresh_cold=sizes.fresh_cold)
         if window_start:
             advice.cost_in_window = sum(r.cost for r in items if r.ts >= window_start)
             advice.requests_in_window = sum(1 for r in items if r.ts >= window_start)

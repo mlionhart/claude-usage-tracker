@@ -43,9 +43,14 @@ def same_window(a, b):
     return a is not None and b is not None and abs(a - b) < SAME_WINDOW
 
 
+# How many points of climb to learn from, newest first. Enough to even out whole-percent readings, few enough
+# that a change of plan or a temporary 2x is picked up soon.
+ENOUGH = {"five_hour": 40, "week": 10}
+
+
 def learn_ratio(history, name, costs):
-    """Percentage points per dollar, or None when there is not enough evidence."""
-    gained = spent = 0.0
+    """Percentage points per dollar over the latest climb, or None when there is not enough evidence."""
+    steps = []
     anchor = None
     for reading in history:
         limit = getattr(reading, name)
@@ -59,9 +64,14 @@ def learn_ratio(history, name, costs):
         if delta >= 1:
             cost = costs.between(anchor[0], reading.fetched_at)
             if cost > 0:
-                gained += delta
-                spent += cost
+                steps.append((delta, cost))
             anchor = (reading.fetched_at, limit)
+    gained = spent = 0.0
+    for delta, cost in reversed(steps):
+        gained += delta
+        spent += cost
+        if gained >= ENOUGH.get(name, 40):
+            break
     if gained >= 5 and spent > 0:
         return gained / spent
 

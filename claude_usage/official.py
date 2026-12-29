@@ -178,6 +178,15 @@ def broken_install(exe):
     return ""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would carry the login along to wherever a redirect points."""
+    def redirect_request(self, *args):
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class Client:
     def __init__(self):
         self.last_cli = 0.0
@@ -199,7 +208,7 @@ class Client:
             "User-Agent": "claude-usage-tray/1.0",
         })
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with OPENER.open(request, timeout=20) as response:
                 return parse_api(json.load(response))
         except urllib.error.HTTPError as error:
             if error.code == 429:

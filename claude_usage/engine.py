@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import advisor, config, estimate, official
+from . import advisor, config, estimate, official, pricing, store
 from .logs import LogReader
 
 SCAN_SECONDS = 2
@@ -15,6 +15,8 @@ EARLY_GAP = 30        # never check officially more often than this
 STALE_AFTER = 1500      # grey out only after this long without an official reading (rate limits cause 10-15 min gaps)
 COOL_OFF = 900          # after a rate limit, check less often for this long
 COOL_OFF_INTERVAL = 180
+COMPUTE_BUSY, COMPUTE_IDLE = 5, 10    # seconds between recalculations while logs grow, and while nothing changes
+SAVE_SECONDS = 300      # how often the daily totals are brought up to date
 
 
 class State:
@@ -28,6 +30,7 @@ class State:
         self.active = False
         self.loading = True
         self.advice = []
+        self.unpriced = []      # models without a price: their cost counts as nothing, so say so
 
 
 def next_delay(failures, rate_limited, retry_after=0):
@@ -44,9 +47,17 @@ class Engine:
         self.client = client or official.Client()
         self.reader = reader or LogReader(config.CLAUDE_DIR / "projects", cfg["history_days"])
         self.history_path = config.DATA_DIR / "history.jsonl"
+        self.store = store.Store(config.DATA_DIR / "usage.db")
         self.history = self._load_history()
         self.state = State()
         self.records = []
+        self.compactions = []
+        self.sizes = advisor.Sizes()
+        self.unpriced = []
+        self.last_computed = 0.0
+        self.grown = False
+        self.last_saved = 0.0
+        self.saving = False
         self.error = ""
         self.failures = 0
         self.last_attempt = 0.0
@@ -66,17 +77,23 @@ class Engine:
                     reading = official.Reading.from_dict(json.loads(line))
                 except (ValueError, TypeError, KeyError):
                     continue
-                if reading.fetched_at > cutoff:
-                    readings.append(reading)
-            self._write_history(readings, "w")
+                readings.append(reading)
         except OSError:
-            pass
+            return []
+        # Everything goes to the permanent store first; only then is this file cut to two weeks.
+        saved = self.store.add_readings(readings)
+        readings = [r for r in readings if r.fetched_at > cutoff]
+        if saved:
+            try:
+                config.write_whole(self.history_path, "".join(json.dumps(r.to_dict()) + "\n" for r in readings))
+            except OSError:
+                logging.warning("could not shorten the usage history")
         return readings
 
-    def _write_history(self, readings, mode):
+    def _write_history(self, readings):
         try:
             self.history_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.history_path, mode, encoding="utf-8") as handle:
+            with open(self.history_path, "a", encoding="utf-8") as handle:
                 for reading in readings:
                     handle.write(json.dumps(reading.to_dict()) + "\n")
         except OSError:
@@ -138,7 +155,8 @@ class Engine:
             self.blocked_until = 0.0
             self.error = ""
             self.history = self.history + [reading]
-            self._write_history([reading], "a")
+            self._write_history([reading])
+            self.store.add_readings([reading])
         finally:
             self.checking = False
             self.wake.set()
@@ -157,16 +175,44 @@ class Engine:
         state.active = now - self.reader.last_activity < ACTIVE_WINDOW
         state.next_check = max(self.blocked_until, self.last_attempt + self.interval(now))
         state.loading = False
+        state.unpriced = self.unpriced
         window = state.five.resets_at - state.five.length if state.five.resets_at else None
         state.advice = advisor.assess(self.records, self.reader.titles, now, self.cfg, window,
                                       ratio5=state.five.ratio, ratio_week=state.week.ratio,
-                                      starts=self.reader.prompt_starts())
+                                      starts=self.reader.prompt_starts(), sizes=self.sizes,
+                                      compactions=self.compactions)
         return state
 
-    def tick(self):
-        if self.reader.scan() or not self.records:
+    def save_totals(self):
+        """Bring the permanent hourly totals up to date. The first time, everything still in the logs is read."""
+        try:
+            now = time.time()
+            if self.store.needs_backfill(now):
+                everything = LogReader(self.reader.root, history_days=3650)
+                everything.scan()
+                self.store.save(everything.snapshot(), everything.compacted(), now, full=True)
+            else:
+                self.store.save(self.records, self.reader.compacted(), now, since=now - self.reader.history)
+        except Exception:
+            logging.exception("could not save the daily totals")
+        finally:
+            self.saving = False
+
+    def tick(self, woken=True):
+        self.grown |= self.reader.scan()
+        since = time.time() - self.last_computed
+        if not woken and 0 <= since < (COMPUTE_BUSY if self.grown else COMPUTE_IDLE):
+            return
+        if self.grown or not self.records:
             self.records = self.reader.snapshot()
+        self.grown, self.last_computed = False, time.time()
         now = time.time()
+        if now - self.last_saved >= SAVE_SECONDS and not self.saving:
+            self.last_saved, self.saving = now, True
+            self.compactions = list(self.reader.compacted().values())
+            self.sizes = advisor.measure_sizes(self.records, self.compactions, now)
+            self.unpriced = sorted({r.model for r in self.records if not pricing.rates(r.model)[1]})
+            threading.Thread(target=self.save_totals, daemon=True).start()
         self.state = self.compute(now)
         if not self.checking and self.due(now):
             self.checking = True
@@ -176,12 +222,13 @@ class Engine:
         self.on_update(self.state)
 
     def run(self):
+        woken = True
         while not self.stop_event.is_set():
             try:
-                self.tick()
+                self.tick(woken)
             except Exception:
                 logging.exception("update failed")
-            self.wake.wait(SCAN_SECONDS)
+            woken = self.wake.wait(SCAN_SECONDS)    # a finished check or a click: show it at once
             self.wake.clear()
 
     def start(self):

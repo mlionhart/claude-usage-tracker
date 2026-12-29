@@ -22,7 +22,7 @@ both icons onto the taskbar.
 | Framed dark tile | Weekly limit, percent used |
 | Green / amber / red | under 60 / 60 to 84 / 85 and up |
 | White corner dot | Estimate, not yet confirmed by an official reading |
-| Gray | No official reading for 11 minutes or more |
+| Gray | No official reading for 25 minutes or more |
 
 Hover for reset times. Left-click for the dashboard. In the dashboard, text grows when you
 stretch or maximize the window, and **Ctrl + mouse wheel** (or Ctrl + and Ctrl -, Ctrl 0 to
@@ -32,7 +32,7 @@ alerts, **Start with Windows** and Quit.
 ## Where the numbers come from
 
 - **Official readings** come from the usage service behind Claude Code's `/usage`, using
-  the login in `~/.claude/.credentials.json`. Checked every 60 s, day and night (claude.ai
+  the login in `~/.claude/.credentials.json`. Checked every 2 min, day and night (claude.ai
   chat use leaves no local trace, so there is no reliable "idle"), sooner if the estimate
   jumps 5 points (never more often than every 30 s). After a rate limit it eases to every
   3 min for 15 min, then backs off further if it persists.
@@ -81,22 +81,39 @@ chat's own cache writes, and falls back to `cache_ttl_seconds`).
 - Token, cost and session figures cover Claude Code on this PC only. claude.ai chat and
   other devices show up in the official percentages, not in those figures.
 - Cost is the API list-price equivalent, not a charge on your subscription. Prices are in
-  `claude_usage/pricing.py` and need updating when new models ship.
+  `claude_usage/pricing.py` and need updating when new models ship. A model that is not listed there has no
+  price: the window says so, and its cost counts as nothing.
+- The logs hold no line for what a compaction itself costs, so totals are a little low.
 - Estimates are rough, particularly just after a window resets.
 
 ## Settings and data
 
 `%LOCALAPPDATA%\ClaudeUsageTray` holds `config.json` (created when you change a menu
 setting; you can add `poll_active_seconds`, `poll_idle_seconds`, `alert_thresholds`,
-`history_days`), `history.jsonl` and `app.log`.
+`history_days`), `usage.db`, `history.jsonl` (the last two weeks of readings) and `app.log`.
 
 To remove it: turn off **Start with Windows**, Quit, then delete this folder and that one.
+
+## Trends (no screen yet)
+
+Claude Code deletes its logs after a while, so totals per hour, project and model are kept in `usage.db`: counts,
+sizes and list-price cost, each change of the official percentages, compactions, and events you mark. No message
+text, chat titles or file paths. The first start fills it from the logs that are still there. Back this file up.
+
+```
+python -m claude_usage.trends --days 30
+python -m claude_usage.trends --weeks --project my-project
+python -m claude_usage.trends --mark 2027-01-03T17:00 "New plan"
+```
+
+"$ per 1%" is the list-price value of the work done for each percent of the weekly limit. A blank means there is
+not enough data. "Test steps" is a guess from the text of the commands.
 
 ## Phone view (optional, off by default)
 
 Set `mirror_url` and `mirror_secret` in `config.json` and the app POSTs a small JSON snapshot
-(both percentages, reset times, chat advice; never your login) to `<mirror_url>/push` about once
-a minute, with the secret in an `X-Push-Secret` header. You supply the receiver, for example a tiny
+(both percentages, reset times, chat advice; never your login) to `<mirror_url>/push` every
+30 seconds, with the secret in an `X-Push-Secret` header. You supply the receiver, for example a tiny
 page on your own server behind a login. Failures are logged and ignored.
 
 If the address is a Tailscale one (100.64.0.0/10 or `*.ts.net`), nothing is sent unless Tailscale is running and one

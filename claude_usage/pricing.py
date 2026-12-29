@@ -1,4 +1,4 @@
-"""API list prices in USD per million tokens (checked November 2026).
+"""API list prices in USD per million tokens (checked 28 December 2026).
 
 On a subscription these are not what you pay. They give an "API equivalent"
 cost, and serve as the weighting for estimates between official readings.
@@ -13,11 +13,14 @@ PRICES = {
     "claude-mythos-5-1": (10, 50, 0.25),
     "claude-fable-5": (10, 50, 1.00),
     "claude-mythos-5": (10, 50, 1.00),
+    "claude-opus-5-6": (4, 20, 0.20),
     "claude-opus-5-5": (4, 20, 0.20),
     "claude-opus-5": (5, 25, 0.50),
     "claude-opus-4-8": (5, 25, 0.50),
     "claude-opus-4-7": (5, 25, 0.50),
     "claude-opus-4-6": (5, 25, 0.50),
+    "claude-opus-4-5": (5, 25, 0.50),
+    "claude-sonnet-5-6": (2, 10, 0.10),
     "claude-sonnet-5-5": (2, 10, 0.10),
     "claude-sonnet-5": (2, 10, 0.20),
     "claude-sonnet-4-6": (3, 15, 0.30),
@@ -25,16 +28,13 @@ PRICES = {
     "claude-haiku-4-5": (1, 5, 0.10),
 }
 HAIKU_55_LONG = (0.50, 2.50, 0.05)  # prompts over 100K tokens
-FAMILY_FALLBACK = {
-    "fable": "claude-fable-5-2", "mythos": "claude-mythos-5-2", "opus": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-4-5",
-}
 WEB_SEARCH_USD = 0.01
 FAST_MULTIPLIER = 2
 
 
 def rates(model, prompt_tokens=0):
-    """Return ((input, output, cache_read), known) for a model id."""
+    """Return ((input, output, cache_read), known) for a model id. An unknown model has no price
+    (zeros, and known is False): a guess from its family would look like a fact."""
     for name in sorted(PRICES, key=len, reverse=True):
         # Allow dated ids (claude-haiku-4-5-20251001) but not newer minor
         # versions (claude-opus-5-9 must not be priced as claude-opus-5).
@@ -43,9 +43,6 @@ def rates(model, prompt_tokens=0):
             if name == "claude-haiku-5-5" and prompt_tokens > 100_000:
                 return HAIKU_55_LONG, True
             return PRICES[name], True
-    for family, name in FAMILY_FALLBACK.items():
-        if family in model:
-            return PRICES[name], False
     return (0, 0, 0), False
 
 

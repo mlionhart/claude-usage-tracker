@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 
@@ -56,6 +57,10 @@ def load():
         pass
     except (OSError, ValueError):
         logging.warning("config.json is unreadable, using defaults")
+        try:        # keep it: the next saved setting would otherwise overwrite what is in there
+            os.replace(DATA_DIR / "config.json", DATA_DIR / "config.unreadable.json")
+        except OSError:
+            pass
     # Guard against settings that would get the account rate limited.
     cfg["poll_active_seconds"] = max(30, cfg["poll_active_seconds"])
     cfg["poll_idle_seconds"] = max(cfg["poll_active_seconds"], cfg["poll_idle_seconds"])
@@ -63,5 +68,22 @@ def load():
 
 
 def save(cfg):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (DATA_DIR / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    write_whole(DATA_DIR / "config.json", json.dumps(cfg, indent=2))
+
+
+def write_whole(path, text):
+    """Replace a file in one step, so a crash or power cut leaves the old one or the new one, never half."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise

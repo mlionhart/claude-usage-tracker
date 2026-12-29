@@ -4,7 +4,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from . import advisor, config, fmt, icons, metrics, pricing, review
+from . import advisor, config, fmt, icons, metrics, mirror, pricing, review
 
 BG, PANEL, FG, MUTED, TRACK = "#17181b", "#202226", "#e8e8ea", "#9a9ca3", "#34363c"
 BLUE, VIOLET = "#5aa2ff", "#b58cff"
@@ -315,6 +315,8 @@ class Dashboard:
             text = "Reading local logs…" if state.loading else "Waiting for the first official reading"
         if state.error:
             text += f"\n{state.error}"
+        if state.unpriced:
+            text += f"\nNo price for {', '.join(state.unpriced)}: costs leave it out"
         self.status.config(text=text)
 
         # Redraw the heavier content only when something changed, or each 15 s.
@@ -398,7 +400,8 @@ class Dashboard:
         window = state.five.resets_at - state.five.length if state.five.resets_at else None
         recent = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg, window,
                                 max_age=7 * 86400, ratio5=state.five.ratio, ratio_week=state.week.ratio,
-                                starts=self.engine.reader.prompt_starts())[:3]
+                                starts=self.engine.reader.prompt_starts(),
+                                sizes=self.engine.sizes, compactions=self.engine.compactions)[:3]
         size = advisor.per_50k(self.engine.records, now, state.five.ratio)
         if size:
             self._text(c, left, y, f"50K tokens ≈ {size[0]:.2f}% of your 5-hour limit, at your "
@@ -462,19 +465,7 @@ class Dashboard:
             y += s(21)
         c.configure(scrollregion=(0, 0, c.winfo_width(), y + s(10)))
 
-    GUIDE = [
-        ("Keep going", "Same task, context small, cache warm. Nothing to do."),
-        ("/compact", "Same task, but the chat is large. Claude replaces the history with a summary, so "
-                     "you continue with a small context. Details can be lost, so add instructions "
-                     "such as /compact keep the decisions and the list of files. It reads the whole "
-                     "chat once, which is cheap while the cache is warm."),
-        ("/clear", "Wipes the context but stays in the same session. Free. Use when the next job "
-                   "does not need the earlier conversation. CLAUDE.md and your settings still load."),
-        ("New chat", "Also starts with empty context, so for cost it is the same as /clear. Choose it "
-                     "when you want a separate entry in your history."),
-        ("Cache", "While the cache is warm, each message costs a fraction of full price. It stays warm "
-                  "for about an hour after your last message and goes cold after that."),
-    ]
+    GUIDE = mirror.GUIDE
 
     def _chat_rows(self, state, now):
         """Advice for the chosen range, filtered by the search box."""
@@ -482,7 +473,8 @@ class Dashboard:
         advice = advisor.assess(self.engine.records, self.engine.reader.titles, now, self.engine.cfg,
                                 window, max_age=RANGES[self.range.get()],
                                 ratio5=state.five.ratio, ratio_week=state.week.ratio,
-                                starts=self.engine.reader.prompt_starts())
+                                starts=self.engine.reader.prompt_starts(),
+                                sizes=self.engine.sizes, compactions=self.engine.compactions)
         term = self.search.get().strip().lower()
         if term:
             advice = [a for a in advice if term in a.title.lower() or term in a.project.lower()]

@@ -26,7 +26,7 @@ GUIDE = [
                  "continue with a small context. Details can be lost, so add instructions such as "
                  "/compact keep the decisions and the list of files. It reads the whole chat once, "
                  "which is cheap while the cache is warm."),
-    ("/clear", "Wipes the context but stays in the same session. Free. Use when the next job does not "
+    ("/clear", "Wipes the context but stays in the same session. Cheaper than a big chat. Use when the next job does not "
                "need the earlier conversation. CLAUDE.md and your settings still load."),
     ("New chat", "Also starts with empty context, so for cost it is the same as /clear."),
     ("Cache", "While the cache is warm, each message costs a fraction of full price. It stays warm for "
@@ -94,7 +94,7 @@ def _points(value):
     return None if value is None else advisor.points_text(value)
 
 
-def snapshot(state, records, titles, cfg, now=None, starts=None):
+def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, compactions=()):
     now = now or time.time()
     records = list(records)
     window = state.five.resets_at - state.five.length if state.five.resets_at else None
@@ -122,7 +122,8 @@ def snapshot(state, records, titles, cfg, now=None, starts=None):
     ]
 
     advice = advisor.assess(records, titles, now, cfg, window, max_age=CHAT_RANGE,
-                            ratio5=ratio5, ratio_week=ratio_week, starts=starts)
+                            ratio5=ratio5, ratio_week=ratio_week, starts=starts,
+                            sizes=sizes, compactions=compactions)
     data = review.analyze(records, titles, now, cfg, CHAT_RANGE)
     share = data.extra / data.total_cost if data.total_cost else 0
     events = [{
@@ -195,7 +196,8 @@ class Mirror:
     def _send(self, state):
         try:
             body = json.dumps(snapshot(state, self.engine.records, self.engine.reader.titles, self.cfg,
-                                       starts=self.engine.reader.prompt_starts()))
+                                       starts=self.engine.reader.prompt_starts(), sizes=self.engine.sizes,
+                                       compactions=self.engine.compactions))
             why = tailnet.refusal(self.url, self.server)     # last thing before sending, so the answer is fresh
             if why:
                 return self._note(f"nothing sent: {why}")

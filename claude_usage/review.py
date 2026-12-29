@@ -112,7 +112,7 @@ def analyze(records, titles, now, cfg, max_age=7 * 86400):
                            f"the {fmt.duration(ttl)} mark would have kept {size} warm.")
                 else:
                     headline = f"Resumed a {size} chat after {fmt.duration(gap)} idle"
-                    tip = ("If that task was finished, /clear (or a new chat) would have cost nothing. "
+                    tip = ("If that task was finished, /clear (or a new chat) would have cost far less. "
                            "If you needed it, /compact before stepping away, while the cache was warm, "
                            "would have shrunk what had to be rewritten.")
                 kind = "cold"
