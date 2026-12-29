@@ -42,6 +42,7 @@ DEFAULTS = {
     "watch_at": 150_000,         # context size where it starts to say "getting large"
     "cache_ttl_seconds": 3600,   # used until a chat's own cache writes show the real one
     "ratio_since": 0,            # epoch seconds: learn dollars-to-percent only from readings after this (set on a plan change)
+    "backup_dir": "",            # optional: keep a safe copy of usage.db in this folder, for your own backup to pick up
     "mirror_url": "",            # optional phone page: your server's push address, e.g. http://100.x.x.x:8041
     "mirror_secret": "",         # shared secret the server expects with each push
     "mirror_tailscale_name": "", # the server's full Tailscale name, e.g. myserver.tail1234.ts.net: push only to that machine

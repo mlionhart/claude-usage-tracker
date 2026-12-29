@@ -57,6 +57,7 @@ class Engine:
         self.unpriced = []
         self.table_list, self.tables_at, self.tables_lock = [], 0.0, threading.Lock()
         self.trends = None      # what the Trends screen shows, rebuilt after each save
+        self.backup_error = None
         self.last_computed = 0.0
         self.grown = False
         self.last_saved = 0.0
@@ -207,6 +208,8 @@ class Engine:
             else:
                 self.store.save(self.records, self.reader.compacted(), now, since=now - self.reader.history)
             self.build_page()
+            if self.cfg.get("backup_dir"):
+                self.backup_error = self.store.copy_to(self.cfg["backup_dir"], now)
         except Exception:
             logging.exception("could not save the daily totals")
         finally:

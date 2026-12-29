@@ -7,13 +7,16 @@ Only counts are kept: no message text, no file paths, no chat titles.
 """
 
 import logging
+import os
 import sqlite3
 import threading
 from contextlib import closing
+from pathlib import Path
 
 from . import pricing
 
 VERSION = 1
+COPY_EVERY = 3600
 READING_GAP = 1800          # an unchanged percentage is noted again after this long, so real gaps can be told apart
 BACKFILL_AFTER = 20 * 86400  # not run for this long: read every log again, not just the recent ones
 
@@ -58,6 +61,10 @@ def tally(records):
 def _same(old, new):
     return old.keys() == new.keys() and all(
         all(abs(a - b) < 1e-9 for a, b in zip(old[key], new[key])) for key in new)
+
+
+def _steps(db):
+    return db.execute("select coalesce(sum(steps), 0) from hourly").fetchone()[0]
 
 
 class Store:
@@ -107,6 +114,34 @@ class Store:
             db.execute("insert or replace into meta values ('saved', ?)", (str(now),))
             if full:
                 db.execute("insert or replace into meta values ('backfill', ?)", (str(VERSION),))
+
+    def copy_to(self, folder, now):
+        """Keep a whole, checked copy of the file in `folder`, at most once an hour. Returns what went wrong, or None.
+
+        A plain file copy taken while the app is writing can be broken; SQLite's own backup cannot.
+        """
+        target, temp = Path(folder) / "usage.db", Path(folder) / "usage.db.new"
+        try:
+            if target.exists() and 0 <= now - target.stat().st_mtime < COPY_EVERY:
+                return None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp.unlink(missing_ok=True)
+            with closing(sqlite3.connect(temp)) as copy:
+                with self.lock, closing(self._open()) as db:
+                    db.backup(copy)
+                if copy.execute("pragma integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("the copy is damaged")
+                steps = _steps(copy)
+            if target.exists():
+                with closing(sqlite3.connect(target)) as old:
+                    if steps < _steps(old):     # steps only ever grow, so this history has lost something
+                        temp.unlink()
+                        return "the history holds less than its copy, so the copy was kept"
+            os.replace(temp, target)
+            return None
+        except (OSError, sqlite3.Error) as error:
+            logging.exception("could not copy the history")
+            return f"{type(error).__name__}"
 
     def add_readings(self, readings):
         """Note each official percentage that changed. Returns False when it could not be saved."""

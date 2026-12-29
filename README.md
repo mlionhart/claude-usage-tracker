@@ -88,7 +88,10 @@ To remove it: turn off **Start with Windows**, Quit, then delete this folder and
 
 Claude Code deletes its logs after a while, so totals per hour, project and model are kept in `usage.db`: counts,
 sizes and list-price cost, each change of the official percentages, compactions, and events you mark. No message
-text, chat titles or file paths. The first start fills it from the logs that are still there. Back this file up.
+text, chat titles or file paths. The first start fills it from the logs that are still there.
+
+Set `backup_dir` in `config.json` to a folder your own backup covers: the app keeps a whole, checked copy of `usage.db`
+there, at most an hour old while it runs. To restore: Quit, copy that file over `usage.db`, start again.
 
 ```
 python -m claude_usage.trends --days 30

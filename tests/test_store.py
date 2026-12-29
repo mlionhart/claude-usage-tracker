@@ -75,6 +75,26 @@ class StoreTests(Folder):
         self.db.unmark(number)
         self.assertEqual(self.db.rows()["marks"], [])
 
+    def test_the_copy_is_whole_hourly_and_never_replaced_by_less(self):
+        folder, now = self.folder / "copies", time.time()
+        self.db.save([rec(DAY), rec(DAY + 60)], {}, now)
+        self.db.mark(DAY, "a mark")
+        self.assertIsNone(self.db.copy_to(folder, now))
+        copy = store.Store(folder / "usage.db")
+        self.assertEqual(copy.rows(), self.db.rows())
+        self.db.save([rec(DAY + 7200)], {}, now)
+        self.assertIsNone(self.db.copy_to(folder, now + 60))            # not an hour yet
+        self.assertEqual(len(copy.rows()["hourly"]), 1)
+        self.assertIsNone(self.db.copy_to(folder, now + 4000))
+        self.assertEqual(copy.rows(), self.db.rows())
+        empty = store.Store(self.folder / "started-again.db")
+        self.assertIn("less than its copy", empty.copy_to(folder, now + 9000))
+        self.assertEqual(copy.rows(), self.db.rows())
+        self.assertEqual([p.name for p in folder.iterdir()], ["usage.db"])
+        (self.folder / "a-file").write_text("x")
+        with self.assertLogs(level=logging.ERROR):
+            self.assertTrue(self.db.copy_to(self.folder / "a-file" / "sub", now))
+
     def test_only_counts_and_names_are_stored(self):
         columns = set("hour project model subagent".split()) | set(store.COLUMNS)
         self.db.save([rec(DAY, session="secret-session")], {}, DAY + 1)
