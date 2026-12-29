@@ -21,7 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, icons, metrics, mirror
+from . import config, metrics, mirror
 
 PAGE = Path(__file__).with_name("page") / "index.html"
 TITLE = "Claude usage"
@@ -34,7 +34,7 @@ def policy(page):
     scripts = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s).digest()).decode() + "'"
                        for s in re.findall(rb"<script>(.*?)</script>", page, re.S))
     return (f"default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; connect-src 'self'; "
-            "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 class Window:
@@ -117,9 +117,6 @@ class Window:
                 if self.path == "/":
                     if self.allowed(keyed=False):
                         self.reply(200, window.page, "text/html; charset=utf-8")
-                elif self.path == "/icon.png":
-                    if self.allowed(keyed=False):
-                        self.reply(200, icons.window_icon(), "image/png")
                 elif self.path == "/snapshot.json":
                     if self.allowed():
                         self.reply(200, window.data())

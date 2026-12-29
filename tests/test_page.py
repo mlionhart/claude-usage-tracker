@@ -1,11 +1,16 @@
 """The window's small server, and the data behind the page. All data is made up."""
+import base64
 import http.client
+import io
 import json
+import re
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
+
+from PIL import Image
 
 from claude_usage import advisor, config, engine, logs, mirror, official, pagedata, store, window
 
@@ -63,6 +68,11 @@ class ServerTests(Base):
         self.assertEqual(code, 200)
         self.assertNotIn(self.window.key.encode(), body)
         self.assertIn("script-src 'sha256-", headers["Content-Security-Policy"])
+        self.assertIn("img-src data:;", headers["Content-Security-Policy"])
+        icons = re.findall(rb'rel="(icon|apple-touch-icon)" sizes="(\d+)x\d+" type="image/png" href="data:image/png;base64,([^"]+)"', body)
+        sizes = [Image.open(io.BytesIO(base64.b64decode(data))) for _, _, data in icons]
+        self.assertEqual([i.size[0] for i in sizes], [16, 32, 180])
+        self.assertEqual(sizes[2].mode, "RGB")       # no clear corners: the iPhone would turn them black
         self.assertNotRegex(body.decode(), r"https?://(?!127)")     # nothing is loaded from elsewhere
 
     def test_data_needs_the_key_and_the_right_address(self):

@@ -61,16 +61,3 @@ def png(image):
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     return buffer.getvalue()
-
-
-def window_icon(size=64):
-    """Three rising bars on blue, for the window and the taskbar."""
-    edge = size * SCALE
-    image = Image.new("RGBA", (edge, edge), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((0, 0, edge - 1, edge - 1), radius=edge // 5, fill=(28, 95, 180))
-    for i, height in enumerate((0.26, 0.42, 0.58)):
-        left = edge * (0.2 + i * 0.22)
-        draw.rounded_rectangle((left, edge * (0.79 - height), left + edge * 0.16, edge * 0.79),
-                               radius=edge // 28, fill=(255, 255, 255))
-    return png(image.resize((size, size), Image.LANCZOS))
