@@ -131,15 +131,20 @@ class Window:
                     self.reply(404, b'{"error":"not found"}')
 
             def do_POST(self):
+                try:
+                    size = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    size = -1
+                # Read it before any refusal: closing on unread data drops the connection, and the answer with it.
+                sent = self.rfile.read(min(size, 50 * MAX_BODY)) if size > 0 else b""
                 if self.headers.get("Origin") != f"http://{window.host}":
                     return self.reply(403, b'{"error":"another site"}')
                 if not self.allowed():
                     return
+                if not 0 <= size <= MAX_BODY:
+                    return self.reply(413, b'{"error":"too long"}')
                 try:
-                    size = int(self.headers.get("Content-Length") or 0)
-                    if not 0 <= size <= MAX_BODY:
-                        return self.reply(413, b'{"error":"too long"}')
-                    sent = json.loads(self.rfile.read(size) or b"{}")
+                    sent = json.loads(sent or b"{}")
                     done = isinstance(sent, dict) and window.act(self.path, sent)
                 except ValueError:
                     done = False
