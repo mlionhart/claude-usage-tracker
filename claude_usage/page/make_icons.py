@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-AMBER, INK, WHITE = "#ffb627", "#2b1b4d", "#ffffff"
+ORANGE, INK, WHITE = "#c6613f", "#1f1238", "#ffffff"
 SCALE = 8
 
 
@@ -21,7 +21,7 @@ def draw(size, rounded):
     side, top, bottom, wall = (.125, .125, .875, .125) if small else (.2, .19, .82, .1)
     gap, wave = (0, 0) if small else (.035, .022)
     image = Image.new("RGBA", (edge, edge), (0, 0, 0, 0))
-    ImageDraw.Draw(image).rounded_rectangle((0, 0, edge - 1, edge - 1), radius=edge * .2 if rounded else 0, fill=AMBER)
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, edge - 1, edge - 1), radius=edge * .2 if rounded else 0, fill=ORANGE)
 
     def cup(inset, start):
         mask = Image.new("L", (edge, edge), 0)
