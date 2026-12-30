@@ -24,7 +24,7 @@ GUIDE = [
     ("/compact", "Same task, big chat. Claude swaps the history for a summary. Say what to keep."),
     ("/clear or a new chat", "New task. Starts empty; CLAUDE.md and your settings still load."),
     ("Warm", "For about an hour after your last message, re-reading the chat is cheap."),
-    ("Cold", "After that, the next message re-reads the whole chat at full price."),
+    ("Cold", "After that, the next message re-reads the whole chat at full price: the \"if cold\" figure."),
 ]
 
 
@@ -63,7 +63,7 @@ def _steady(a):
 
 def _pts(a, dollars):
     points = a.points5(dollars)
-    return None if points is None else round(points, 2)
+    return None if points is None else round(points, 3)
 
 
 def _chat(a, now):
@@ -84,7 +84,7 @@ def _chat(a, now):
         "prompt_tokens": None if a.prompt_tokens is None else f"{fmt.count(a.prompt_tokens)} · {a.prompt_cached:.0%} cached",
         "cold_note": advisor.money(a, a.cold_cost) if a.cache_left > 0 and a.cold_cost >= advisor.MIN_COLD_COST else "",
         "prompt_reqs": a.prompt_requests if a.prompt_cost is not None else 0,
-        "win_cost": round(a.cost_in_window, 2), "win_requests": a.requests_in_window,
+        "win_cost": round(a.cost_in_window, 2), "win5": _pts(a, a.cost_in_window), "win_requests": a.requests_in_window,
         "share": None if a.window_share is None or not a.cost_in_window else round(a.window_share, 3),
         "compacted_ago": None if not a.last_reset else int(now - a.last_reset),
         "recent": a.idle <= advisor.RECENT, "last_ts": a.last_ts,
@@ -129,9 +129,11 @@ def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, com
                             sizes=sizes, compactions=compactions)
     data = review.analyze(records, titles, now, cfg, CHAT_RANGE)
     share = data.extra / data.total_cost if data.total_cost else 0
+    part = lambda dollars: f"{dollars / data.total_cost:.1%}" if data.total_cost else fmt.money(dollars)
     events = [{
         "label": KINDS[e.kind], "kind": e.kind, "title": e.title, "headline": e.headline, "extra": round(e.extra, 2),
         "points": None if ratio5 is None else advisor.points_text(e.extra * ratio5),
+        "extra5": None if ratio5 is None else round(e.extra * ratio5, 3),
         "meta": f"{fmt.clock(e.ts)} · {e.title[:50]} · {e.project} · {e.model.replace('claude-', '')} · "
                 f"{fmt.count(e.context)}",
         "tip": e.tip} for e in data.events[:REVIEW_EVENTS]]
@@ -145,10 +147,10 @@ def snapshot(state, records, titles, cfg, now=None, starts=None, sizes=None, com
         "chats": [_chat(a, now) for a in advice[:MAX_CHATS]],
         "watch_at": cfg["watch_at"], "compact_at": cfg["compact_at"],
         "review": {"total": fmt.money(data.total_cost), "extra": fmt.money(data.extra), "share": round(share, 3),
-                   "rows": [["Cold-cache resumes", f"{data.cold_count} · {fmt.money(data.cold_extra)}"],
-                            ["Unexpected cache misses", f"{data.miss_count} · {fmt.money(data.miss_extra)}"],
+                   "rows": [["Cold-cache resumes", f"{data.cold_count} · {part(data.cold_extra)}"],
+                            ["Unexpected cache misses", f"{data.miss_count} · {part(data.miss_extra)}"],
                             [f"Messages above {fmt.count(cfg['compact_at'])}",
-                             f"{data.big_messages:,} · {fmt.money(data.big_extra)}"],
+                             f"{data.big_messages:,} · {part(data.big_extra)}"],
                             ["Served from a warm cache",
                              "no data" if data.warm_share is None else f"{data.warm_share:.0%} of {data.messages:,}"]],
                    "events": events},

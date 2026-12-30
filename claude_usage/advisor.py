@@ -212,11 +212,20 @@ def money(a, dollars):
 
 def options(a):
     """Choices for this chat as dicts: name, cost and saving (dollars and text), best. Per prompt when
-    known, else per message. Estimates from the sizes in `Sizes`."""
+    known, else per message. Estimates from the sizes in `Sizes`.
+
+    `now`, `cold` and `saved` are [5-hour points or None, dollars]. `cold` is the first prompt after doing this now
+    and coming back once the cache is gone."""
+    def both(dollars):
+        points = a.points5(dollars)
+        return [None if points is None else round(points, 3), round(dollars, 4)]
+
+    lost = a.cold_cost - a.warm_cost
     now = next_prompt(a)
     compact, clear = a.context > a.compact_to * 1.2, a.context > a.clear_to * 1.2
     if not compact and not clear:
-        return [{"name": "Continue", "cost": money(a, now), "save": "", "note": "", "best": True}]
+        return [{"name": "Continue", "cost": money(a, now), "save": "", "note": "", "best": True,
+                 "now": both(now), "cold": both((a.prompt_cost or a.warm_cost) + lost), "saved": None}]
     unit = "prompt" if a.prompt_cost is not None else "message"
     n = a.prompt_requests if a.prompt_cost is not None else 1
     steady = a.prompt_cost if a.prompt_cost is not None else a.warm_cost
@@ -233,12 +242,14 @@ def options(a):
          f"Costs the same as a {unit} now, then about {money(a, later)} per {unit}. Saving is per {unit} after."),
         ("/clear", fresh, now - fresh, f"Starts empty, so the context is lost. Saving is on the next {unit}."),
     ]
+    cold = {"Continue": steady + lost, "/compact": later + lost * a.compact_to / a.context, "/clear": fresh}
     rows = [r for r in rows if r[0] == "Continue" or (compact if r[0] == "/compact" else clear)]
     # /clear throws the conversation away, so it is only starred for a chat that has gone idle.
     pool = [r for r in rows if r[0] != "/clear" or a.idle > RECENT]
     top = max(pool, key=lambda r: r[2])
     best = top[0] if top[2] >= max(0.10, WORTH * now) else "Continue"
-    return [{"name": n_, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n_ == best}
+    return [{"name": n_, "cost": money(a, c), "save": money(a, v) if v > 0 else "", "note": note, "best": n_ == best,
+             "now": both(c), "cold": both(cold[n_]), "saved": both(v) if v > 0 else None}
             for n_, c, v, note in rows]
 
 

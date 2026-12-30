@@ -49,7 +49,7 @@ svg .ml{stroke:var(--fg);stroke-width:1;stroke-dasharray:3 3}svg .gr{stroke:var(
 .ch{border-top:1px solid var(--line)}
 .ch>button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 0;min-height:52px}
 .ch .a{flex:1;min-width:0}.ch .a b{display:block;font-weight:600;line-height:1.3;overflow-wrap:anywhere}.ch .a span{color:var(--mut);font-size:14px}
-.ch strong{font-size:18px;white-space:nowrap}.pill{font-size:13px;font-weight:600;color:var(--ink);background:var(--tint);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.ch strong{font-size:18px;white-space:nowrap;text-align:right;line-height:1.3}.ch strong small{display:block;font-size:14px;font-weight:400;color:var(--mut)}.pill{font-size:13px;font-weight:600;color:var(--ink);background:var(--tint);border-radius:99px;padding:3px 10px;white-space:nowrap}
 .pill.w{color:var(--warnink);background:none;border:1px solid var(--warn)}
 h2+.list{margin-top:10px}.link{color:var(--ink);padding:12px 0;min-height:44px;font-size:15px}
 .open{padding:4px 0 20px}.open .bar{margin:26px 0 8px}.open .bar u span{position:absolute;bottom:22px;transform:translateX(-50%);font-size:12px;color:var(--mut);white-space:nowrap;text-decoration:none}
@@ -60,7 +60,7 @@ th:first-child,td:first-child{text-align:left;padding-left:0}.wide{overflow-x:au
 tr.best td{font-weight:600;color:var(--ink)}
 details{margin-top:14px}summary{cursor:pointer;color:var(--ink);font-size:15px;padding:10px 0}
 .kv{display:flex;justify-content:space-between;gap:20px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}.kv span:first-child{color:var(--mut)}.kv span:last-child{text-align:right}
-.kv+.bar{margin-bottom:12px}
+.kv+.bar{margin-bottom:12px}.open th{white-space:normal;vertical-align:bottom}.open th+th,.open td+td{padding-left:9px}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:28px 0 18px}
 .seg{display:inline-flex;background:var(--track);border-radius:10px;padding:3px}.seg button{padding:7px 14px;border-radius:8px;font-size:15px;min-height:38px}.seg [aria-pressed=true]{background:var(--sel);font-weight:600;box-shadow:0 1px 3px #0002}
 select,input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;font-size:16px;min-width:0;max-width:100%}
@@ -105,7 +105,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const count = n => n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n/1e3) + "K" : String(Math.round(n));
 const usd = n => n >= 10 ? "$" + Math.round(n).toLocaleString("en-US") : "$" + n.toFixed(2);
 const clean = s => String(s).replace(/\.0(?=[KMB]\b)/g, "");
-const small = p => p < .05 ? "under 0.1%" : p.toFixed(p < 10 ? 1 : 0) + "%";
+const small = p => p < .005 ? "under 0.01%" : p.toFixed(p < .095 ? 2 : p < 9.95 ? 1 : 0) + "%";
+const part = v => v[0] == null ? usd(v[1]) : small(v[0]);       // share of the 5-hour limit; dollars only until that is known
 const DAY = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const hour = ts => {const d = new Date(ts*1e3), h = d.getHours(), m = d.getMinutes(); return `${h%12||12}${m ? ":" + String(m).padStart(2,"0") : ""} ${h < 12 ? "am" : "pm"}`};
 const near = ts => {const d = new Date(Math.round(ts/60)*6e4), same = d.toDateString() === new Date().toDateString(); return (same ? "" : DAY[d.getDay()] + ", ") + hour(d/1e3)};
@@ -179,28 +180,27 @@ function work() {
 const keyOf = c => c.title + "|" + c.project + "|" + c.model;
 const age = () => Math.max(0, Date.now()/1e3 - data.updated);
 function cost(c) {
-  const warm = c.ttl - c.idle - age() > 0, five = c.prompt_reqs ? (warm ? c.prompt_warm5 : c.prompt_cold5) : null;
-  return {warm, left: c.ttl - c.idle - age(), text: five != null ? small(five) : c.prompt_reqs ? usd(warm ? c.prompt_warm : c.prompt_cold) : (warm ? c.warm5 : c.cold5) || usd(warm ? c.warm : c.cold)};
+  const left = c.ttl - c.idle - age(), warm = left > 0, cold = part([c.prompt_cold5, c.prompt_cold]);
+  return {warm, left, cold, text: warm ? part([c.prompt_warm5, c.prompt_warm]) : cold};
 }
 function chat(c, i, full) {
   const k = keyOf(c), open = full && ui.open === k, now = cost(c), best = c.options.find(o => o.best && o.name !== "Continue");
   const act = best ? best.name.slice(1) : c.kind === "cap" ? "compact" : "", soon = now.warm && now.left < 600 && c.kind !== "ok";
-  const state = now.warm ? `warm ${span(now.left)}` : "cold";
-  return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${open}"><span class="a"><b>${esc(c.title)}</b><span>${esc(c.project)} · ${count(c.context)}${full ? " · " + state : ""}</span></span>${act ? `<span class="pill">${act[0].toUpperCase() + act.slice(1)}</span>` : soon ? `<span class="pill w">Cooling</span>` : ""}<strong>${now.text}</strong></button>${open ? opened(c, now) : ""}</div>`;
+  return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${open}"><span class="a"><b>${esc(c.title)}</b><span>${esc(c.project)} · ${count(c.context)}${full && now.warm ? ` · warm ${span(now.left)}` : ""}</span></span>${act ? `<span class="pill">${act[0].toUpperCase() + act.slice(1)}</span>` : soon ? `<span class="pill w">Cooling</span>` : ""}<strong>${now.text}<small>${now.warm ? now.cold + " if cold" : "cold"}</small></strong></button>${open ? opened(c, now) : ""}</div>`;
 }
 function opened(c, now) {
-  const at = v => v/c.window, rows = [["Model", c.model], ["Next message, warm / cold", `${usd(c.warm)} / ${usd(c.cold)}`]];
-  if (c.warmw) rows.push(["Of the week, warm / cold", `${c.warmw} / ${c.coldw}`]);
+  const at = v => v/c.window, rows = [["Model", c.model], ["At list price, warm / cold", `${usd(c.prompt_warm)} / ${usd(c.prompt_cold)}`]];
+  if (c.warmw) rows.push(["One step, of the week, warm / cold", `${c.warmw} / ${c.coldw}`]);
   if (c.prompt_tokens) rows.push(["Tokens per prompt", c.prompt_tokens]);
   if (c.prompt_reqs) rows.push(["Steps per prompt", c.prompt_reqs]);
   if (c.prompt_heavy5) rows.push(["Heavy prompt (1 in 5)", now.warm ? c.prompt_heavy5 : c.prompt_heavy5_cold]);
   if (c.share != null) rows.push(["Share of this 5-hour window", Math.round(c.share*100) + "%"]);
-  if (c.win_requests) rows.push(["This window, cost / steps", `${usd(c.win_cost)} / ${c.win_requests}`]);
+  if (c.win_requests) rows.push(["This window, of 5 hours / steps", `${part([c.win5, c.win_cost])} / ${c.win_requests}`]);
   if (c.compacted_ago != null) rows.push(["Last compacted", span(c.compacted_ago + age()) + " ago"]);
-  const words = {"Continue": "Keep going", "/compact": "/compact", "/clear": "/clear"}, lone = c.options.length < 2;
+  const words = {"Continue": "Keep going", "/compact": "/compact now", "/clear": "/clear now"}, lone = c.options.length < 2, unit = c.prompt_reqs ? "prompt" : "step";
   return `<div class="open"><div class="bar ${c.context >= data.compact_at ? "bad" : c.context >= data.watch_at ? "warn" : ""}"><i style="width:${Math.min(100, at(c.context)*100)}%"></i><u style="left:${at(data.watch_at)*100}%"><span>${count(data.watch_at)}</span></u><u style="left:${at(data.compact_at)*100}%"><span>${count(data.compact_at)} compact</span></u></div>
 <p class="m">Each step re-reads all ${count(c.context)}, ${now.warm ? "cheaply while warm" : "at full price the first time"}</p>
-${lone ? `<p style="margin-top:10px"><b>Keep going.</b> <span class="m">Small enough that a fresh start saves nothing.</span></p>` : `<table style="margin-top:12px"><tr><th></th><th>Next prompt</th><th>Saves per prompt</th></tr>${c.options.map(o => `<tr class="${o.best ? "best" : ""}"><td>${words[o.name] || esc(o.name)}</td><td>${esc(o.cost)}</td><td>${esc(o.save) || "–"}</td></tr>`).join("")}</table>`}
+${lone ? `<p style="margin-top:10px"><b>Keep going.</b> <span class="m">Small enough that a fresh start saves nothing.</span></p>` : `<table style="margin-top:12px"><tr><th></th><th>Next ${unit}</th>${now.warm ? "<th>If cold</th>" : ""}<th>Saves per ${unit}</th></tr>${c.options.map(o => `<tr class="${o.best ? "best" : ""}"><td>${words[o.name] || esc(o.name)}</td><td>${part(now.warm ? o.now : o.name === "/clear" ? o.now : [c.prompt_cold5, c.prompt_cold])}</td>${now.warm ? `<td>${part(o.cold)}</td>` : ""}<td>${o.saved ? part(o.saved) : "–"}</td></tr>`).join("")}</table>`}
 <details data-keep="more"><summary>More</summary>${rows.map(r => `<div class="kv"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("")}</details></div>`;
 }
 const HEAD = `Chats <small>next prompt, share of 5 hours</small>`;
@@ -225,9 +225,9 @@ const screens = {
     const top = `<div class="tools"><div class="seg">${[["list", "Chats"], ["review", "Costly moments"]].map(([k, n]) => `<button data-view="${k}" aria-pressed="${ui.view === k}">${n}</button>`).join("")}</div>${ui.view === "list" ? `<input id="find" type="search" placeholder="Find a chat or project" aria-label="Find a chat or project" value="${esc(ui.find)}">` : ""}</div>`;
     if (ui.view === "list") return top + `<section class="panel"><h2>${HEAD}</h2><div class="list">${list.map((c, i) => chat(c, i, true)).join("") || `<p class="empty">Nothing found</p>`}</div>
 <details data-keep="guide"><summary>What the words mean</summary>${data.guide.map(g => `<div class="kv"><span style="white-space:nowrap">${esc(g[0])}</span><span>${esc(g[1])}</span></div>`).join("")}</details></section>`;
-    return top + `<section class="panel tr"><h2>Extra cost, last 7 days</h2><div class="v big">${esc(r.extra)}<small>${Math.round(r.share*100)}% of ${esc(r.total)}</small></div>
+    return top + `<section class="panel tr"><h2>Extra cost, last 7 days</h2><div class="v big">${Math.round(r.share*100)}%<small>of all use, ${esc(r.extra)} of ${esc(r.total)}</small></div>
 ${r.rows.map(x => `<div class="kv"><span>${esc(clean(x[0]))}</span><span>${esc(x[1])}</span></div>`).join("")}
-<h3 style="margin-top:30px">Biggest</h3>${r.events.map((e, i) => {const k = "r" + i + e.headline; return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${ui.open === k}"><span class="a"><b>${esc(e.title)}</b><span>${esc(clean(e.headline))}${e.points ? " · " + esc(e.points) + " of 5 hours" : ""}</span></span><strong>+${usd(e.extra)}</strong></button>${ui.open === k ? `<div class="open"><p>${esc(clean(e.tip))}</p><p class="m" style="margin-top:8px">${esc(clean(e.meta))}</p></div>` : ""}</div>`}).join("") || `<p class="empty">Nothing costly</p>`}
+<h3 style="margin-top:30px">Biggest</h3>${r.events.map((e, i) => {const k = "r" + i + e.headline; return `<div class="ch"><button data-chat="${esc(k)}" aria-expanded="${ui.open === k}"><span class="a"><b>${esc(e.title)}</b><span>${esc(clean(e.headline))}</span></span><strong>+${part([e.extra5, e.extra])}<small>${e.extra5 == null ? "" : "of 5 hours"}</small></strong></button>${ui.open === k ? `<div class="open"><p>${esc(clean(e.tip))}</p><p class="m" style="margin-top:8px">${usd(e.extra)} at list price · ${esc(clean(e.meta))}</p></div>` : ""}</div>`}).join("") || `<p class="empty">Nothing costly</p>`}
 <details data-keep="how"><summary>How this is counted</summary><div class="kv"><span>Extra</span><span>List price beyond the same messages with a warm cache</span></div><div class="kv"><span>Not known</span><span>Whether coming back was worth it to you</span></div></details></section>`;
   },
   trends() {

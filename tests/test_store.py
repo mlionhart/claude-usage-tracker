@@ -272,6 +272,10 @@ class SizeTests(unittest.TestCase):
         self.assertEqual([o["name"] for o in advisor.options(ask(95_000))], ["Continue"])      # nothing to gain
         big = ask(300_000)
         self.assertEqual([o["name"] for o in advisor.options(big)], ["Continue", "/compact", "/clear"])
+        go, compact, clear = advisor.options(big)               # what coming back cold costs after each choice
+        self.assertAlmostEqual(go["cold"][1] - go["now"][1], big.cold_cost - big.warm_cost, 3)
+        self.assertLess(compact["cold"][1], go["cold"][1])
+        self.assertEqual(clear["cold"], clear["now"])
         self.assertAlmostEqual(advisor.fresh_cost(big), 80_000 * (0.5 * 0.2 + 0.5 * big.cold_cost / 0.3) / 1e6)
 
 
