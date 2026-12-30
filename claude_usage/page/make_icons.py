@@ -1,4 +1,4 @@
-"""Draw the page's icon, a U-shaped cup partly full, and put it into index.html as data.
+"""Draw the page's icon, a gauge, and put it into index.html as data.
 
 Inside the page, because the phone page sits behind a sign-in and an icon file there would answer with the login page.
 Run after changing the drawing: python claude_usage/page/make_icons.py
@@ -11,34 +11,44 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-ORANGE, INK, WHITE = "#c6613f", "#1f1238", "#ffffff"
-SCALE = 8
+ORANGE, DIAL, REST, NEEDLE = "#d97757", "#ffffff", "#f3c3b1", "#1f1238"
+K = 8
+
+
+class Pen:
+    """Draws on a 180 grid, eight times too large so the edges come out smooth. `zoom` enlarges the drawing around
+    `middle` for the tab sizes, where the normal margin leaves too few pixels."""
+    def __init__(self, image, zoom=1.0, middle=(90, 90)):
+        self.draw, self.k = ImageDraw.Draw(image), K * zoom
+        self.dx, self.dy = (90 * K - v * self.k if zoom != 1 else 0 for v in middle)
+
+    def dot(self, x, y, r, fill):
+        x, y, r = x * self.k + self.dx, y * self.k + self.dy, r * self.k
+        self.draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+
+    def line(self, points, width, fill):
+        self.draw.line([(x * self.k + self.dx, y * self.k + self.dy) for x, y in points], fill=fill, width=round(width * self.k))
+        for x, y in points:
+            self.dot(x, y, width / 2, fill)
+
+    def ring(self, x, y, r, start, end, width, fill, caps=()):
+        """Part of a ring, clockwise from the right, `r` to the middle of the line; round ends at the angles in `caps`."""
+        big, cx, cy = (r + width / 2) * self.k, x * self.k + self.dx, y * self.k + self.dy
+        self.draw.arc((cx - big, cy - big, cx + big, cy + big), start, end, fill=fill, width=round(width * self.k))
+        for angle in caps:
+            self.dot(x + r * math.cos(math.radians(angle)), y + r * math.sin(math.radians(angle)), width / 2, fill)
 
 
 def draw(size, rounded):
     """Rounded for browser tabs; a full square for the iPhone, which rounds it itself."""
-    edge, small = size * SCALE, size <= 32
-    side, top, bottom, wall = (.125, .125, .875, .125) if small else (.2, .19, .82, .1)
-    gap, wave = (0, 0) if small else (.035, .022)
-    image = Image.new("RGBA", (edge, edge), (0, 0, 0, 0))
-    ImageDraw.Draw(image).rounded_rectangle((0, 0, edge - 1, edge - 1), radius=edge * .2 if rounded else 0, fill=ORANGE)
-
-    def cup(inset, start):
-        mask = Image.new("L", (edge, edge), 0)
-        pen = ImageDraw.Draw(mask)
-        left, right, low = edge * (side + inset), edge * (1 - side - inset), edge * (bottom - inset)
-        pen.rectangle((left, edge * start, right, low - (right - left) / 2), fill=255)
-        pen.ellipse((left, low - (right - left), right, low), fill=255)
-        return mask
-
-    walls = cup(0, top)
-    walls.paste(0, (0, 0), cup(wall, -1))
-    image.paste(INK, (0, 0), walls)
-    drink = cup(wall + gap, -1)
-    level = top + (bottom - top) * .4166
-    surface = [(x, edge * (level + wave * math.sin((x / edge - .5) * 2 * math.pi / .4))) for x in range(0, edge + 4, 4)]
-    ImageDraw.Draw(drink).polygon([(0, -edge), *surface, (edge + 4, -edge)], fill=0)
-    image.paste(WHITE, (0, 0), drink)
+    image = Image.new("RGBA", (180 * K, 180 * K), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, 180 * K - 1, 180 * K - 1), 40 * K if rounded else 0, fill=ORANGE)
+    pen = Pen(image, 1.2 if size <= 32 else 1, (90, 88))
+    pen.ring(90, 102, 54, 310, 390, 22, REST, caps=(390,))
+    pen.ring(90, 102, 54, 150, 314, 22, DIAL, caps=(150,))
+    tip = math.radians(310)
+    pen.line([(90, 102), (90 + 34 * math.cos(tip), 102 + 34 * math.sin(tip))], 12, NEEDLE)
+    pen.dot(90, 102, 13, NEEDLE)
     return image.resize((size, size), Image.LANCZOS)
 
 
