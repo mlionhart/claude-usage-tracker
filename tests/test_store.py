@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
-from claude_usage import advisor, config, engine, estimate, logs, official, pricing, store, trends
+from claude_usage import advisor, config, engine, estimate, logs, official, pricecheck, pricing, store, trends
 from claude_usage.logs import Compaction, LogReader, Record
 
 DAY = datetime(2027, 1, 13).timestamp()
@@ -285,6 +285,51 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(pricing.rates("claude-sonnet-5-6"), ((2, 10, 0.10), True))
         self.assertEqual(pricing.rates("claude-haiku-9"), ((0, 0, 0), False))
         self.assertEqual(pricing.cost("claude-haiku-9", 1e6, 1e6, 0, 0, 0), 0)
+
+
+class PriceCheckTests(Folder):
+    HEAD = ("| Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |\n"
+            "| :---- | :---- | :---- | :---- | :---- | :---- |\n")
+
+    @staticmethod
+    def row(name, base, five, hour, read, out):
+        return f"| Claude {name} | ${base} / MTok | ${five} / MTok | ${hour} / MTok | ${read} / MTok<sup>2</sup> | ${out} / MTok |\n"
+
+    def page(self, opus=4, extra=""):
+        return (self.HEAD + self.row("Opus 5.6", opus, 5, 8, "0.20", 20) + self.row("Sonnet 5.6", 2, "2.50", 4, "0.10", 10) +
+                self.row("Haiku 5.5 (for prompts up to 100,000 tokens)", "0.10", "0.125", "0.20", "0.01", "0.50") +
+                self.row("Haiku 5.5 (for prompts over 100,000 tokens)", "0.50", "0.625", 1, "0.05", "2.50") +
+                self.row("Opus 4.1 ([retired](https://x))", 15, "18.75", 30, "1.50", 75) + extra)
+
+    def test_only_a_real_difference_is_told_and_nothing_strange_gets_through(self):
+        said = lambda text: pricecheck.differences(pricecheck.parse(text))
+        self.assertEqual(said(self.page()), [])
+        self.assertIn("price changed: Opus 5.6", said(self.page(opus=6))[0])
+        self.assertIn("without a price here: Opus 6", said(self.page(extra=self.row("Opus 6 <img src=x onerror=y>", 1, 2, 3, 4, 5)))[0])
+        self.assertNotIn("<", str(said(self.page(extra=self.row("Opus 6 <img src=x onerror=y>", 1, 2, 3, 4, 5)))))
+        for bad in ("", "<html>", self.page().replace("Base input tokens", "Input"), self.page().replace("$4 /", "from $4 /"),
+                    self.HEAD + self.row("Opus 5.6", 4, 5, 8, "0.20", 20)):
+            with self.assertRaises(pricecheck.Unreadable):
+                pricecheck.parse(bad)
+
+    def test_asks_once_a_day_and_keeps_the_last_answer_when_the_page_fails(self):
+        pages = [self.page(opus=6), "gone", self.page()]
+        check = pricecheck.PriceCheck(get=lambda: pages.pop(0))
+        run = lambda c, now: (c.busy.acquire(), c.check(now))
+        with mock.patch.object(pricecheck.threading, "Thread") as thread:
+            run(check, DAY)
+            check.offer(DAY + 3600)
+            self.assertFalse(thread.called)
+            check.offer(DAY + 90_000)
+            self.assertTrue(thread.called)
+            check.busy.release()
+        with self.assertLogs(level="WARNING"):
+            run(check, DAY + 90_000)
+        again = pricecheck.PriceCheck()                         # after a restart
+        self.assertIn("Opus 5.6", again.lines(DAY + 90_000)[0])
+        self.assertIn("last checked 8 days ago", again.lines(DAY + 8 * 86400)[-1])
+        run(check, DAY + 200_000)
+        self.assertEqual(check.lines(DAY + 200_000), [])
 
 
 class RedirectTests(unittest.TestCase):

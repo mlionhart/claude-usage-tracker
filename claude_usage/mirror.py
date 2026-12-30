@@ -167,7 +167,8 @@ def view(state, engine, now=None, private=True):
     window = state.five.resets_at - state.five.length if state.five.resets_at else now - 5 * 3600
     shown.update(trends=engine.trends, tables=[t for t in engine.tables(now) if private or t["name"] != "Chats"],
                  last_day=pagedata.last_day(engine.history, now), unpriced=state.unpriced,
-                 backup_error=engine.backup_error, window_more=pagedata.window_rows(records, window, now), loading=state.loading,
+                 backup_error=engine.backup_error, price_notes=engine.prices.lines(now) if engine.prices else [],
+                 window_more=pagedata.window_rows(records, window, now), loading=state.loading,
                  read_at=state.reading.fetched_at if state.reading else None)
     return shown
 

@@ -42,10 +42,11 @@ def next_delay(failures, rate_limited, retry_after=0):
 
 
 class Engine:
-    def __init__(self, cfg, on_update, client=None, reader=None):
+    def __init__(self, cfg, on_update, client=None, reader=None, prices=None):
         self.cfg = cfg
         self.on_update = on_update
         self.client = client or official.Client()
+        self.prices = prices        # pricecheck.PriceCheck, or None to never ask
         self.reader = reader or LogReader(config.CLAUDE_DIR / "projects", cfg["history_days"])
         self.history_path = config.DATA_DIR / "history.jsonl"
         self.store = store.Store(config.DATA_DIR / "usage.db")
@@ -236,6 +237,8 @@ class Engine:
             self.force = False
             self.last_attempt = now
             threading.Thread(target=self.check, daemon=True).start()
+        if self.prices:
+            self.prices.offer(now)
         self.on_update(self.state)
 
     def run(self):

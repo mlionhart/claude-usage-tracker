@@ -299,6 +299,7 @@ function status() {
   else if (!data.here && old > 150) says.push(`The PC last reported ${span(old)} ago. It may be asleep.`);
   if (data.stale && !data.loading) says.push(`Last official reading ${data.read_at ? span(Date.now()/1e3 - data.read_at) + " ago" : "missing"}${data.error ? ": " + data.error : ""}`);
   if ((data.unpriced || []).length) says.push(`No price yet for ${data.unpriced.join(", ")}: costs leave it out`);
+  says.push(...(data.price_notes || []));
   if (data.backup_error) says.push(`The history is not being backed up: ${data.backup_error}`);
   $("note").textContent = says.join(" · ");
 }

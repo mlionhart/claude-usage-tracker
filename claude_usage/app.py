@@ -8,7 +8,7 @@ import time
 import winreg
 from pathlib import Path
 
-from . import advisor, config, fmt, icons, mirror, tray
+from . import advisor, config, fmt, icons, mirror, pricecheck, tray
 from .engine import Engine
 from .window import Window
 
@@ -122,7 +122,7 @@ class App:
         self.alerts = Alerts(self.cfg["alert_thresholds"])
         self.context_alerts = ContextAlerts()
         self.tray = tray.Tray([WEEK, FIVE], lambda: self.events.put("show"), self.menu)
-        self.engine = Engine(self.cfg, self.publish)
+        self.engine = Engine(self.cfg, self.publish, prices=pricecheck.PriceCheck() if self.cfg["price_check"] else None)
         self.mirror = mirror.Mirror(self.cfg, self.engine)
         self.window = Window(self.engine)
         self.drawn = {}

@@ -72,7 +72,9 @@ page can ask for a check, add or remove a mark, and export; it never gets your l
   other devices show up in the official percentages, not in those figures.
 - Cost is the API list-price equivalent, not a charge on your subscription. Prices are in
   `claude_usage/pricing.py` and need updating when new models ship. A model that is not listed there has no
-  price: the window says so, and its cost counts as nothing.
+  price: the window says so, and its cost counts as nothing. Once a day the app reads Anthropic's public price page
+  (no login, nothing about you is sent) and says when a price changed or a model is new; it never changes a price
+  itself. Turn it off with `"price_check": false` in `config.json`.
 - The logs hold no line for what a compaction itself costs, so totals are a little low.
 - Estimates are rough, particularly just after a window resets.
 
